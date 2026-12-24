@@ -1,0 +1,56 @@
+# nuts settings. The game reads this file at the start. Delete it to get the defaults back.
+
+[General]
+Enabled = true
+# Writes a line to nuts.log each time the game slows down for a moment, and why.
+DropLog = true
+
+[RayTracing]
+# Shadows, reflections and ambient light from rays against the level itself. Needs a card with ray tracing.
+Enabled = true
+Shadows = true
+Reflections = true
+Ambient = true
+# How wide the sun is: 1 is what the level says, more makes softer shadows.
+SunSize = 1.0
+# How far away things still darken the ambient light, in centimeters.
+AmbientReach = 300.0
+
+[Upscaling]
+# FSR draws fewer pixels and makes the full picture of them.
+# Off, Native (all pixels, only smooths edges), Quality, Balanced, Performance or UltraPerformance.
+Mode = "Quality"
+# 0 to 1. The "sharp" switch in the game's own options sharpens too, more roughly.
+Sharpness = 0.0
+# "" is the best one for the card, "3.1" the older and faster one.
+Version = ""
+
+[FrameGeneration]
+# FSR frame generation puts a computed picture between every two that the game draws, so 72 frames per second look like 144.
+# The game then draws at most half as many as the monitor shows. Steering gets a bit slower.
+Enabled = false
+# The game's pictures go through the mod, so it can be switched on while playing.
+Ready = true
+
+[Picture]
+# The colour fringes that the game draws towards the edges of the screen. They make everything but the middle look soft.
+ColorFringes = false
+# Larger textures and bump maps where the game has none. A change shows after the next start.
+Textures = true
+
+[Fixes]
+# Create a level's shaders while it loads instead of at first sight.
+ShadersAtLoading = true
+# Load every texture completely and keep it. Needs about 3 GB of video memory.
+TexturesInMemory = true
+# Ask the system for memory without stopping the other threads.
+MemoryRelease = true
+# Look for window messages less often while objects are deleted.
+MessagePolling = true
+# The "sharp" switch in the options: the game forgets to do anything when it is switched on again.
+SharpSwitch = true
+# Shadows of lamps with a quarter of the pixels. Looks the same and saves a millisecond where there are many lamps (level 7).
+LampShadows = true
+
+# Console variables of the engine, as in "r.SomeName" = 1.
+[CVars]

@@ -1,0 +1,6 @@
+/target
+/work
+/.tools
+/.rig
+/ghidra-project
+__pycache__/
