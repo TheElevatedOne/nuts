@@ -1,8 +1,8 @@
-//! What the surfaces that rays hit look like: colors, taken from the engine's materials.
+//! The materials of the surfaces that rays hit. What they look like is learned from the picture (learn.hlsl).
 
 use std::collections::HashMap;
 
-use windows::Win32::Graphics::{Direct3D11::*, Direct3D12::*};
+use windows::Win32::Graphics::Direct3D12::*;
 
 use super::level::Reader;
 use crate::gfx::gpu::Gpu;
@@ -14,16 +14,6 @@ const MATERIALS: usize = 4096;
 /// Pictures with holes on flat shapes: plants, and asteroids far away. Other materials are "masked" too, but have no holes. Rays can't
 /// see the holes, so they pass through all of it.
 const HOLES: [&str; 3] = ["M_Plants_", "M_DeadTree", "M_AsteroidsFake"];
-
-/// As the shaders read it.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Entry {
-    pub color: [f32; 3],
-    pub roughness: f32,
-    pub glow: [f32; 3],
-    pub metal: f32,
-}
 
 struct Material {
     solid: bool,
@@ -40,22 +30,15 @@ unsafe fn has_holes(material: Object) -> bool {
 pub struct Materials {
     known: HashMap<usize, u32>,
     list: Vec<Material>,
-    entries: Vec<Entry>,
     reader: Reader,
-    buffer: Option<ID3D12Resource>,
     /// Sums that the shaders make of what materials look like in the picture.
     sums: Option<(ID3D12Resource, u32)>,
-    changed: bool,
 }
 
 impl Materials {
     pub fn reset(&mut self, gpu: &mut Gpu) {
         self.known.clear();
         self.list.clear();
-        self.entries.clear();
-        if let Some(buffer) = self.buffer.take() {
-            gpu.retire(buffer);
-        }
         if let Some((sums, view)) = self.sums.take() {
             gpu.retire(sums);
             gpu.retire_descriptor(view);
@@ -73,9 +56,7 @@ impl Materials {
         let holes = blend == BLEND_MASKED && unsafe { has_holes(Object(material)) };
         let index = self.list.len() as u32;
         self.list.push(Material { solid: blend <= BLEND_MASKED && !holes, two_sided });
-        self.entries.push(Entry { color: [0.35; 3], roughness: 0.6, glow: [0.0; 3], metal: 0.0 });
         self.known.insert(material, index);
-        self.changed = true;
         index
     }
 
@@ -113,39 +94,18 @@ impl Materials {
         }
     }
 
-    /// Sends new materials to the graphics card.
-    pub fn update(&mut self, gpu: &mut Gpu, _device: &ID3D11Device5, _context: &ID3D11DeviceContext4) -> Result<(), String> {
+    /// Makes the memory for what the shaders learn.
+    pub fn update(&mut self, gpu: &mut Gpu) -> Result<(), String> {
         if self.sums.is_none() {
             // New memory is empty.
             let sums = gpu.buffer((MATERIALS * 32) as u64, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON)?;
             let view = gpu.raw_uav(&sums, (MATERIALS * 32) as u32);
             self.sums = Some((sums, view));
         }
-        let size = (MATERIALS * size_of::<Entry>()) as u64;
-        if self.buffer.is_none() {
-            self.buffer = Some(gpu.buffer(size, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COMMON)?);
-            self.changed = true;
-        }
-        if !self.changed || self.entries.is_empty() {
-            return Ok(());
-        }
-        let buffer = self.buffer.clone().ok_or("no buffer for materials")?;
-        let count = self.entries.len().min(MATERIALS);
-        let Some(upload) = gpu.upload((count * size_of::<Entry>()) as u64, 16) else { return Ok(()) };
-        upload.write(0, &self.entries[..count]);
-        // SAFETY: inside both buffers.
-        unsafe { gpu.list.CopyBufferRegion(&buffer, 0, &upload.resource, upload.offset, (count * size_of::<Entry>()) as u64) };
-        gpu.transition(&buffer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        self.changed = false;
         Ok(())
     }
 
     pub fn learned(&self) -> u32 {
         self.sums.as_ref().map_or(u32::MAX, |(_, view)| *view)
-    }
-
-    pub fn address(&self) -> u64 {
-        // SAFETY: a live buffer.
-        self.buffer.as_ref().map_or(0, |b| unsafe { b.GetGPUVirtualAddress() })
     }
 }

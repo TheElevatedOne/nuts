@@ -184,11 +184,26 @@ stop() {
     fi
 }
 
+# Whether a process belongs to this rig; its environment is left in $environ.
+ours() {
+    environ=$'\n'$(tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null) || return 1
+    [[ $environ == *$'\n'"WINEPREFIX=$RIG/pfx"* ]]
+}
+
 # The game's own process among those of the rig (the launcher's command lines name the exe too).
 game_pid() {
     local p
     for p in $(pgrep -f "Game-Win64-Shipping.exe"); do
-        if [ "$(cat "/proc/$p/comm" 2>/dev/null)" = Game-Win64-Ship ] && tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -q "^WINEPREFIX=$RIG/pfx"; then echo "$p"; return 0; fi
+        if [ "$(cat "/proc/$p/comm" 2>/dev/null)" = Game-Win64-Ship ] && ours "$p"; then echo "$p"; return 0; fi
+    done
+    return 1
+}
+
+# The gamescope of this run: another hidden game on this computer has one of its own.
+display() {
+    local p
+    for p in $(pgrep -f "Game-Win64-Shipping.exe"); do
+        if ours "$p" && [[ $environ =~ $'\n'GAMESCOPE_WAYLAND_DISPLAY=(gamescope-[0-9]+) ]]; then echo "${BASH_REMATCH[1]}"; return 0; fi
     done
     return 1
 }
@@ -202,7 +217,8 @@ case ${1:-help} in
             "$HERE/tools" "$RIG/pad.txt" "$2" ;;
     shot)
         [ -n "${2:-}" ] || die "shot FILE.png"
-        GAMESCOPE_WAYLAND_DISPLAY=${GAMESCOPE_WAYLAND_DISPLAY:-gamescope-0} gamescopectl screenshot "$(realpath -m "$2")" ;;
+        screen=$(display) || die "no game is running"
+        GAMESCOPE_WAYLAND_DISPLAY=$screen gamescopectl screenshot "$(realpath -m "$2")" ;;
     status)
         cat "$RIG/run.info" 2>/dev/null || echo "no run"
         game_pid || true

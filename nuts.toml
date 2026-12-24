@@ -15,6 +15,8 @@ Ambient = true
 SunSize = 1.0
 # How far away things still darken the ambient light, in centimeters.
 AmbientReach = 300.0
+# How much of the game's own reflections the ball keeps, so that it stays visible in dark places. 0 is only what is really around it.
+BallShine = 0.25
 
 [Upscaling]
 # FSR draws fewer pixels and makes the full picture of them.

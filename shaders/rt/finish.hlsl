@@ -52,5 +52,8 @@ void main(uint2 id : SV_DispatchThreadID)
     float4 m = mirrors[id];
     Texture2D<float4> surfaces = ResourceDescriptorHeap[SurfaceMap];
     float part = m.w < 0.0 ? 0.0 : saturate((RoughnessLimit - surfaces[id].z) / (RoughnessLimit * 0.25));
+    Texture2D<uint2> guides = ResourceDescriptorHeap[GuideMap];
+    if (OnBall(Along(id + 0.5) * UnpackGuide(guides[id]).distance))
+        part *= 1.0 - BallShine;
     outMirror[id] = float4(max(m.xyz, 0.0) * part, part);
 }

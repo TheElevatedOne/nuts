@@ -50,11 +50,17 @@ float3 Estimate(Hit hit, float distance, float3 noise)
 {
     float3 seen;
     // A random shift of the place blends neighbouring cells into each other.
-    float3 world = hit.position - PreViewTranslation + (noise - 0.5) * CellSize(CellLevel(length(hit.position))) * 0.8;
-    if (Recall(world, hit.normal, length(hit.position), seen))
+    float3 world = hit.position - PreViewTranslation;
+    float3 shift = (noise - 0.5) * 0.8;
+    uint level = CellLevel(length(hit.position));
+    if (Recall(world + shift * CellSize(level), hit.normal, level, seen))
         return seen * PreExposure;
-    Material m = Learned(hit.material);
+    if (Glows(hit.material, seen))
+        return seen * PreExposure;
     float3 light = SunOn(hit.position, hit.normal, distance, noise.xy);
+    // Lamps are not known here, but other surfaces near it show what they and the sky do.
+    if (Recall(world + shift * CellSize(level + AROUND), 0.0, level + AROUND, seen))
+        return light * LearnedColor(hit.material) + seen * PreExposure;
     light += SkyLight(hit.normal) * PreExposure * 0.3;
-    return light * m.color + m.glow * PreExposure;
+    return light * LearnedColor(hit.material);
 }

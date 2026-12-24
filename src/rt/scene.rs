@@ -276,7 +276,7 @@ impl Scene {
         self.fetch(device, context, module)?;
         self.receive(context);
         self.build(gpu)?;
-        self.materials.update(gpu, device, context)?;
+        self.materials.update(gpu)?;
         self.sky.update(gpu, device, context, frame.scene, offset)?;
         self.top_level(gpu, &arrays, frame)
     }

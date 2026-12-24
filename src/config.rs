@@ -82,6 +82,8 @@ pub struct RayTracing {
     pub ambient_reach: f32,
     /// Surfaces rougher than this keep the engine's reflections.
     pub roughness_limit: f32,
+    /// How much of the engine's own reflections the ball keeps, so that it stays visible in the dark.
+    pub ball_shine: f32,
     /// For development: compares what rays hit with the engine's own depth.
     pub check: bool,
     /// For development: how long each step takes on the graphics card.
@@ -98,6 +100,7 @@ impl Default for RayTracing {
             sun_size: 1.0,
             ambient_reach: 300.0,
             roughness_limit: 0.65,
+            ball_shine: 0.25,
             check: false,
             stats: false,
         }

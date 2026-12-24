@@ -3,7 +3,7 @@
 #define ROOT "RootFlags(CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED)," \
     "RootConstants(num32BitConstants=16, b0)," \
     "CBV(b1), CBV(b2)," \
-    "SRV(t0), SRV(t1), SRV(t2), SRV(t3)," \
+    "SRV(t0), SRV(t1), SRV(t2)," \
     "StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP, addressW=TEXTURE_ADDRESS_CLAMP)," \
     "StaticSampler(s1, filter=FILTER_MIN_MAG_MIP_LINEAR)"
 
@@ -73,6 +73,7 @@ cbuffer Own : register(b2)
     uint MemorySize;    // entries, a power of two
     uint LearnMap;      // sums of what the materials look like
     uint Epoch;         // a new number for every level
+    float BallShine;    // how much of the engine's own reflections the ball keeps
 };
 
 struct Surface
@@ -83,21 +84,9 @@ struct Surface
     uint material;
 };
 
-struct Material
-{
-    float3 color;
-    float roughness;
-    float3 glow;
-    float metal;
-};
-
-// Sums over the samples of a material: color, roughness, metal, 1; in 255ths.
-Material Learned(uint index);
-
 RaytracingAccelerationStructure Level : register(t0);
 StructuredBuffer<Surface> Surfaces : register(t1);
 ByteAddressBuffer Geometry : register(t2);
-StructuredBuffer<Material> Guesses : register(t3);
 SamplerState Clamp : register(s0);
 SamplerState Wrap : register(s1);
 
@@ -363,17 +352,20 @@ Hit Trace(float3 origin, float3 direction, float from, float to, uint mask)
     return hit;
 }
 
-Material Learned(uint index)
+// What the materials look like, from the pictures so far. 32 bytes each: color in 255ths, samples; light in 256ths, samples that glow.
+float3 LearnedColor(uint index)
 {
-    Material m = Guesses[index];
     RWByteAddressBuffer sums = ResourceDescriptorHeap[LearnMap];
-    uint count = sums.Load(index * 32 + 24);
-    if (count >= 4)
-    {
-        float scale = 1.0 / (255.0 * min(count, 100001));
-        m.color = sums.Load3(index * 32) * scale;
-        m.roughness = sums.Load(index * 32 + 12) * scale;
-        m.metal = sums.Load(index * 32 + 16) * scale;
-    }
-    return m;
+    uint4 color = sums.Load4(index * 32);
+    return color.w >= 4 ? color.xyz / (255.0 * min(color.w, 100001)) : 0.35;
+}
+
+// Whether a material shines by itself, and what it sends out on average, without exposure.
+bool Glows(uint index, out float3 light)
+{
+    RWByteAddressBuffer sums = ResourceDescriptorHeap[LearnMap];
+    uint count = min(sums.Load(index * 32 + 12), 100001);
+    uint4 sum = sums.Load4(index * 32 + 16);
+    light = sum.xyz / (256.0 * max(count, 1));
+    return count >= 16 && sum.w * 2 > count;
 }

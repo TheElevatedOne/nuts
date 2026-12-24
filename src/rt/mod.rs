@@ -224,6 +224,7 @@ struct Own {
     memory_size: u32,
     learned: u32,
     epoch: u32,
+    ball_shine: f32,
 }
 
 struct State {
@@ -469,6 +470,7 @@ impl State {
             memory_size: MEMORY_ENTRIES,
             learned: self.scene.materials.learned(),
             epoch: self.scene.epoch,
+            ball_shine: self.settings.ball_shine.clamp(0.0, 1.0),
         };
         self.old_exposure = exposure;
         self.old_scene = frame.scene;
@@ -486,7 +488,6 @@ impl State {
             list.SetComputeRootShaderResourceView(3, traced.top);
             list.SetComputeRootShaderResourceView(4, traced.surfaces);
             list.SetComputeRootShaderResourceView(5, traced.geometry);
-            list.SetComputeRootShaderResourceView(6, self.scene.materials.address());
         }
         let (p, size, s) = (&self.pipelines, t.size, &self.settings);
         // Which pixel of each 2 x 2 gets a ray: another one in each frame.
