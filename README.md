@@ -1,0 +1,129 @@
+# nuts
+
+![Static Badge](https://img.shields.io/badge/CLAUDE-VIBECODED?style=for-the-badge&logo=claude&label=VIBECODED&labelColor=%23333333&color=%23de7356)
+
+<p align="center"><img src="icon.png" alt="Two scratched steel balls in the outline of a sack" width="128"></p>
+
+A mod for [Venineth](https://store.steampowered.com/app/976500/) that adds hardware ray tracing, FSR upscaling, FSR
+frame generation, sharper textures and missing bump maps, and removes freezes. Its settings are in the game's own
+options menu.
+
+> [!IMPORTANT]
+> There is no release yet, so you have to build it yourself. It has only run on one machine: Linux, GE-Proton11_11,
+> RX 6750 XT, 1920x1080. **It has never been tested on Windows, or on an NVIDIA or Intel card.**
+
+![Levels 1, 3 and 6, the original on the left and nuts on the right](docs/before-after.jpg)
+
+## Features
+
+- **Ray tracing**: sun shadows, reflections and ambient light from rays against the level itself, so the ball also
+  mirrors what isn't on the screen. The game ships without any ray tracing; the mod does it on a Direct3D 12 device
+  next to the game's Direct3D 11 one.
+- **FSR upscaling**: FSR 4.1 or 3.1 instead of the game's own anti-aliasing, from Native to Ultra Performance.
+- **FSR frame generation**: a computed picture between every two that the game draws. At 144 Hz the game draws 72 and
+  the monitor shows 144. Off by default, because steering gets a bit slower.
+- **Textures**: 73 textures enlarged, and bump maps for nearly 7000 objects that had an empty one. You make this
+  part [from your own copy of the game](#textures).
+- **Freeze fixes**: shaders are created while a level loads, textures stay in video memory, and memory is requested
+  without stopping the other threads.
+- **"sharp" fix**: the game's own "sharp" switch works again after it was switched off once.
+
+### Speed
+
+Flights through the hub and levels 0 to 10 at 1920x1080 with the highest settings and no frame limit:
+
+| | Average fps | 1 % lows | Slowest frame |
+|---|---|---|---|
+| Everything in the mod off | 181 to 430 | 113 to 301 | 46 ms |
+| Ray tracing, FSR Quality, textures and fixes | 163 to 261 | 144 to 224 | 7 ms |
+
+The second flight was shorter. On longer ones a single frame of about 35 ms is left in level 5 and in the hub.
+
+## Requirements
+
+- Venineth on Steam (build 6981994)
+- Linux with a recent Proton; tested with GE-Proton11_11
+- For ray tracing, a graphics card that supports it
+- About 3 GB of free video memory for the textures
+- To build: `make`, Rust 1.85 or later with the `x86_64-pc-windows-gnu` target, and the mingw-w64 GCC
+
+## Installation
+
+1. Get the source and AMD's FSR libraries, which are not part of this repository:
+
+   ```sh
+   git clone https://github.com/TheElevatedOne/nuts.git
+   cd nuts
+   for name in loader upscaler framegeneration; do
+     curl -fL --create-dirs -o ".tools/ffx/Kits/FidelityFX/signedbin/amd_fidelityfx_${name}_dx12.dll" \
+       "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/raw/v2.4.0/Kits/FidelityFX/signedbin/amd_fidelityfx_${name}_dx12.dll"
+   done
+   ```
+
+2. Build and install:
+
+   ```sh
+   rustup target add x86_64-pc-windows-gnu
+   make install
+   ```
+
+   If the game isn't in `~/.local/share/Steam`, add `GAME_DIR="/path/to/Venineth"`.
+3. In Steam, open **Venineth → Properties → General** and enter these launch options, so that Proton loads the mod:
+
+   ```text
+   WINEDLLOVERRIDES="dxgi=n,b" %command%
+   ```
+
+`make install` only adds files (`dxgi.dll`, `nuts.toml`, AMD's libraries and, if you made it, the texture pack) and
+changes none of the game's. `make uninstall` removes them again; clear the launch options too.
+
+### Textures
+
+The texture pack is made from the game's own files, so it can't be shared here. To make it you need Python with NumPy
+and Pillow, and:
+
+- [repak](https://github.com/trumank/repak/releases) for Linux, unpacked in `.tools/repak/`
+- a Python environment with PyTorch, spandrel, NumPy and Pillow in `.tools/torch`, or its `python` in `NUTS_TORCH`
+- the model [4x-UltraSharpV2](https://openmodeldb.info/models/4x-UltraSharpV2) as
+  `.tools/4x-UltraSharpV2.safetensors`, or its path in `NUTS_UPSCALER`
+
+```sh
+mkdir -p work
+python3 tools/materials.py
+python3 tools/textures.py
+python3 tools/cook.py
+make install
+```
+
+The pack has 1.3 GB. The scripts set `HSA_OVERRIDE_GFX_VERSION=10.3.0`, which PyTorch needs on an RX 6000 card; for
+another AMD card, change it in `tools/textures.py` and `tools/cook.py`.
+
+## Settings
+
+Open the options and choose **graphics +**. Everything works at once, except the textures, which change at the next
+start.
+
+| Entry | What it has |
+|---|---|
+| **preset** | `original`: the picture of the game without the mod. `enhanced`: FSR at full resolution and the textures. `ray traced`: ray tracing, FSR Quality and the textures (default) |
+| **fsr** | mode, version, sharpness, frame generation |
+| **ray tracing** | shadows, reflections and ambient light, each with its own switch |
+| **picture** | colour fringes, textures |
+
+The mod saves them in `Venineth/Game/Binaries/Win64/nuts.toml`. That file has more, each with an explanation: a switch
+for every fix, the width of the sun, how much the ball shines in the dark, and `[CVars]` for any console variable of
+the engine.
+
+## Known limits
+
+- Plants, dead trees and the painted asteroids in the distance are pictures on flat shapes. Rays go through them, so
+  they are missing in traced reflections.
+- Particles and see-through surfaces are missing there too.
+
+## Problems
+
+[Open an issue](https://github.com/TheElevatedOne/nuts/issues) with your `nuts.log`, which is next to `nuts.toml`.
+
+## License
+
+[GPL-3.0-or-later](LICENSE). Venineth belongs to its developers; this mod is not affiliated with them.

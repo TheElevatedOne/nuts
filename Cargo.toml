@@ -3,6 +3,7 @@ name = "nuts"
 version = "0.1.0"
 edition = "2024"
 description = "Venineth DLL mod: removes freezes, adds FSR upscaling, FSR frame generation and ray tracing"
+license = "GPL-3.0-or-later"
 publish = false
 
 [lib]
