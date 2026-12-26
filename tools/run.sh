@@ -49,9 +49,12 @@ prepare_prefix() {
         cp -a "$REAL_PREFIX/$APPDATA/." "$RIG/snapshot/"
         rm -rf "$RIG/snapshot/Saved/Crashes" "$RIG/snapshot/Saved/Logs"
     fi
-    rm -rf "${RIG:?}/pfx/$APPDATA"
-    mkdir -p "$RIG/pfx/$APPDATA"
-    cp -a "$RIG/snapshot/." "$RIG/pfx/$APPDATA/"
+    # KEEP_SAVE=1: what the last run saved stays, for tests of saving itself.
+    if [ -z "${KEEP_SAVE:-}" ] || [ ! -d "$RIG/pfx/$APPDATA" ]; then
+        rm -rf "${RIG:?}/pfx/$APPDATA"
+        mkdir -p "$RIG/pfx/$APPDATA"
+        cp -a "$RIG/snapshot/." "$RIG/pfx/$APPDATA/"
+    fi
     local ini=$RIG/pfx/$APPDATA/Saved/Config/WindowsNoEditor/GameUserSettings.ini
     if [ -f "$ini" ]; then
         sed -i -E \

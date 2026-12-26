@@ -68,7 +68,7 @@ void main(uint2 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
             RWTexture2D<float2> outSun = ResourceDescriptorHeap[P0.w];
             Texture2D<float> calm = ResourceDescriptorHeap[CalmMap];
             if (!solid)
-                outSun[id] = float2(1, 0);
+                outSun[id] = float2(1, -3); // nothing to shade: it must not count as lit for what lies next to it
             else if (dot(p.normal, SunTo) <= 0.0 && p.model < 2)
                 outSun[id] = float2(0, -1); // faces away; thin things let light through
             else if (turn || OldValid.x == 0.0 || any(abs(oldUv - 0.5) >= 0.5) || calm[uint2(oldUv * Size) / 8] < 0.5)

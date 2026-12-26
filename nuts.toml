@@ -20,7 +20,7 @@ BallShine = 0.25
 
 [Upscaling]
 # FSR draws fewer pixels and makes the full picture of them.
-# Off, Native (all pixels, only smooths edges), Quality, Balanced, Performance or UltraPerformance.
+# Off, Native (all pixels, only smooths edges), UltraQuality, Quality, Balanced, Performance or UltraPerformance.
 Mode = "Quality"
 # 0 to 1. The "sharp" switch in the game's own options sharpens too, more roughly.
 Sharpness = 0.0

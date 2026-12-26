@@ -298,6 +298,14 @@ impl Object {
     /// # Safety
     /// The object must be a live `UStruct`.
     pub unsafe fn member(self, name: &str) -> Option<Object> {
+        unsafe { self.member_where(|other| other == name) }
+    }
+
+    /// The first function or property of this class, or of one it derives from, whose name `accept` takes.
+    ///
+    /// # Safety
+    /// The object must be a live `UStruct`.
+    pub unsafe fn member_where(self, accept: impl Fn(&str) -> bool) -> Option<Object> {
         let mut class = self;
         for _ in 0..64 {
             if class.is_null() {
@@ -305,7 +313,7 @@ impl Object {
             }
             let mut child = Object(unsafe { field(class.0, STRUCT_CHILDREN) });
             while !child.is_null() {
-                if unsafe { child.name() } == name {
+                if accept(&unsafe { child.name() }) {
                     return Some(child);
                 }
                 child = Object(unsafe { field(child.0, FIELD_NEXT) });
@@ -374,6 +382,18 @@ impl Object {
     /// The object must be a live `UFunction`.
     pub unsafe fn is_native_function(self) -> bool {
         unsafe { ((self.0 + FUNCTION_FLAGS) as *const u32).read() & FUNCTION_NATIVE != 0 }
+    }
+
+    /// Whether the engine calls this function as machine code, also from Blueprints: those call each other without looking at a
+    /// function's code otherwise.
+    ///
+    /// # Safety
+    /// Game thread only, and the object must be a live `UFunction` whose code can take such a call.
+    pub unsafe fn set_native_function(self, native: bool) {
+        unsafe {
+            let flags = (self.0 + FUNCTION_FLAGS) as *mut u32;
+            flags.write(if native { flags.read() | FUNCTION_NATIVE } else { flags.read() & !FUNCTION_NATIVE });
+        }
     }
 }
 

@@ -1,7 +1,8 @@
 //! A flight through levels, to measure them and to take pictures. Only for the test rig: off unless NUTS_TOUR names
 //! a file. Each of its lines is a level: "Level05 seconds speed x,y,z x,y,z ...", with the speed in metres per second
 //! and points in the engine's centimetres. The level is opened, and the ball flies along the points for that long, looking
-//! where it goes. A line "Level05 still seconds x,y,z,yaw,pitch ..." holds the ball at each point for that long instead.
+//! where it goes; a pitch at the first point ("x,y,z,0,-70") keeps the camera at that angle instead, e.g. looking down.
+//! A line "Level05 still seconds x,y,z,yaw,pitch ..." holds the ball at each point for that long.
 //!
 //! Every frame goes to nuts.frames.csv.
 use std::{
@@ -304,7 +305,8 @@ impl Tour {
             let way = seconds * leg.speed;
             let (at, ahead) = (on_way(way), on_way(way + 1500.0));
             let d = [ahead[0] - at[0], ahead[1] - at[1], ahead[2] - at[2]];
-            (at, d[1].atan2(d[0]).to_degrees(), (d[2].atan2(d[0].hypot(d[1])).to_degrees() * 0.5 - 8.0).clamp(-40.0, 40.0))
+            let ahead = (d[2].atan2(d[0].hypot(d[1])).to_degrees() * 0.5 - 8.0).clamp(-40.0, 40.0);
+            (at, d[1].atan2(d[0]).to_degrees(), if leg.points[0][4] != 0.0 { leg.points[0][4] } else { ahead })
         };
         // SAFETY: game thread; the ball lives as long as its level, and `advance` forgets it before the next one opens.
         unsafe {

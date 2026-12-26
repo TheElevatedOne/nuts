@@ -46,21 +46,40 @@ float3 SunOn(float3 position, float3 normal, float distance, float2 noise)
 }
 
 // Everything that a hit surface sends back, for places the picture doesn't show: as it was when it was last seen, or a guess.
-float3 Estimate(Hit hit, float distance, float3 noise)
+// For a mirror nothing here may change by chance from frame to frame: it would show that as flicker.
+float3 Estimate(Hit hit, float distance, float3 noise, bool mirror)
 {
     float3 seen;
-    // A random shift of the place blends neighbouring cells into each other.
     float3 world = hit.position - PreViewTranslation;
-    float3 shift = (noise - 0.5) * 0.8;
+    // A random shift of the place blends neighbouring cells into each other.
+    float3 shift = mirror ? 0.0 : (noise - 0.5) * 0.8;
     uint level = CellLevel(length(hit.position));
-    if (Recall(world + shift * CellSize(level), hit.normal, level, seen))
+    float3 remembered = 0.0;
+    float known = 0.0;
+    if (mirror)
+    {
+        remembered = RecallSmooth(world, hit.normal, level, known);
+        if (known < 0.99)
+        {
+            float more;
+            float3 wide = RecallSmooth(world, hit.normal, level + 1, more);
+            more *= 1.0 - known;
+            remembered = (remembered * known + wide * more) / max(known + more, 1e-4);
+            known += more;
+        }
+        remembered *= PreExposure;
+        if (known >= 0.99)
+            return remembered;
+    }
+    else if (Recall(world + shift * CellSize(level), hit.normal, level, seen))
         return seen * PreExposure;
+    // What the memory lacks is guessed, and for a mirror blended with what it has.
     if (Glows(hit.material, seen))
-        return seen * PreExposure;
+        return lerp(seen * PreExposure, remembered, known);
     float3 light = SunOn(hit.position, hit.normal, distance, noise.xy);
     // Lamps are not known here, but other surfaces near it show what they and the sky do.
     if (Recall(world + shift * CellSize(level + AROUND), 0.0, level + AROUND, seen))
-        return light * LearnedColor(hit.material) + seen * PreExposure;
+        return lerp(light * LearnedColor(hit.material) + seen * PreExposure, remembered, known);
     light += SkyLight(hit.normal) * PreExposure * 0.3;
-    return light * LearnedColor(hit.material);
+    return lerp(light * LearnedColor(hit.material), remembered, known);
 }

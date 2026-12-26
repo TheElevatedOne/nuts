@@ -111,6 +111,8 @@ impl Pinned {
             }
         }
         self.apply_pending();
+        // A change in the game's own menu often comes with one here: don't wait for the next check.
+        self.reapply_changed();
     }
 
     pub fn tick(&mut self, frame: u64) {

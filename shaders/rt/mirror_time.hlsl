@@ -25,18 +25,37 @@ void main(uint2 id : SV_DispatchThreadID)
     Texture2D<uint2> oldGuides = ResourceDescriptorHeap[OldGuideMap];
     Guide g = UnpackGuide(guides[id]);
     bool traced = now.w >= 0.0;
+    // What the rays around brought in this frame. Where only every fourth pixel has one, 3 x 3 pixels hold two or three of
+    // them, which says nothing about how far they spread: then 5 x 5 are looked at.
     float4 mean = 0.0, square = 0.0;
     float count = 0.0;
-    for (int y = -1; y <= 1; y++)
-        for (int x = -1; x <= 1; x++)
+    for (int ring = 1; ring <= 2 && count < 5.0; ring++)
+        for (int y = -ring; y <= ring; y++)
+            for (int x = -ring; x <= ring; x++)
+            {
+                if ((max(abs(x), abs(y)) != ring && ring == 2) || (x == 0 && y == 0))
+                    continue;
+                float4 s = input[clamp(int2(id) + int2(x, y), 0, int2(Size) - 1)];
+                if (s.w < 0.0)
+                    continue;
+                mean += s;
+                square += s * s;
+                count += 1.0;
+            }
+    if (traced)
+    {
+        // A single ray that found something far brighter than all the others around would glitter for many frames.
+        if (count > 2.0)
         {
-            float4 s = input[clamp(int2(id) + int2(x, y), 0, int2(Size) - 1)];
-            if (s.w < 0.0)
-                continue;
-            mean += s;
-            square += s * s;
-            count += 1.0;
+            float4 others = mean / count;
+            float3 most = others.xyz + sqrt(max(square.xyz / count - others.xyz * others.xyz, 0.0)) * 3.0 + 0.02;
+            float over = max(now.x / most.x, max(now.y / most.y, now.z / most.z));
+            now.xyz /= max(over, 1.0);
         }
+        mean += now;
+        square += now * now;
+        count += 1.0;
+    }
     if (count > 0.0)
     {
         mean /= count;
@@ -88,11 +107,15 @@ void main(uint2 id : SV_DispatchThreadID)
         old /= weight;
         age = age * 255.0 / weight;
         old.xyz *= OldExposure;
-        float most = lerp(8.0, P1.x, saturate(g.roughness * 4.0));
-        if (count > 1.0)
+        // Where nothing moves on the screen, more frames can be kept: what is mirrored changes less often there.
+        bool still = !ball && all(abs(motion.xy * Size) < 0.03);
+        float most = lerp(8.0, P1.x, saturate(g.roughness * 4.0)) * (still ? 2.0 : 1.0);
+        if (count > 2.0)
         {
-            float k = lerp(1.0, 2.5, saturate(g.roughness * 3.0)) * (count > 4.0 ? 1.0 : 1.6);
-            old.xyz = clamp(old.xyz, mean.xyz - spread.xyz * k - 0.01, mean.xyz + spread.xyz * k + 0.01);
+            // The fewer rays say what fits now, the less they are trusted against what many frames have brought.
+            float k = lerp(1.0, 2.5, saturate(g.roughness * 3.0)) * (1.0 + 4.0 / count);
+            float3 room = spread.xyz * k + mean.xyz * 0.05 + 0.01;
+            old.xyz = clamp(old.xyz, mean.xyz - room, mean.xyz + room);
         }
         if (traced)
         {

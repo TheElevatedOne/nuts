@@ -114,6 +114,7 @@ pub enum Mode {
     Off,
     /// All of them: FSR only smooths edges.
     Native,
+    UltraQuality,
     #[default]
     Quality,
     Balanced,
@@ -127,6 +128,7 @@ impl Mode {
         match self {
             Mode::Off => None,
             Mode::Native => Some(1.0),
+            Mode::UltraQuality => Some(1.3),
             Mode::Quality => Some(1.5),
             Mode::Balanced => Some(1.7),
             Mode::Performance => Some(2.0),

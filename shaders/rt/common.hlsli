@@ -200,6 +200,36 @@ Pixel LoadPixel(uint2 id)
     return p;
 }
 
+// The direction of the surface itself at a pixel, from where the pixels next to it are. The engine's normal has the bumps
+// of the material in it, which would push the start of a ray, or a comparison of places, another way in every pixel.
+float3 FlatNormalAt(uint2 id, float depth, float3 position, float3 normal)
+{
+    Texture2D<float> depths = ResourceDescriptorHeap[DepthMap];
+    int2 last = int2(Size) - 1;
+    float4 near = float4(depths[clamp(int2(id) + int2(-1, 0), 0, last)], depths[clamp(int2(id) + int2(1, 0), 0, last)],
+        depths[clamp(int2(id) + int2(0, -1), 0, last)], depths[clamp(int2(id) + int2(0, 1), 0, last)]);
+    float4 apart = abs(near - depth);
+    // Of two neighbours the one with the closer depth is on the same surface, if any is.
+    bool2 first = apart.xz < apart.yw;
+    if (min(apart.x, apart.y) > depth * 0.03 || min(apart.z, apart.w) > depth * 0.03)
+        return normal;
+    float2 center = float2(id) + 0.5;
+    float3 x = first.x ? position - PositionAt(center - float2(1, 0), max(near.x, 1e-7)) : PositionAt(center + float2(1, 0), max(near.y, 1e-7)) - position;
+    float3 y = first.y ? position - PositionAt(center - float2(0, 1), max(near.z, 1e-7)) : PositionAt(center + float2(0, 1), max(near.w, 1e-7)) - position;
+    float3 n = cross(x, y);
+    float length_ = length(n);
+    if (length_ < 1e-12)
+        return normal;
+    n /= dot(n, position) > 0.0 ? -length_ : length_;
+    // Bumps tilt the engine's normal, they don't turn it round.
+    return dot(n, normal) > 0.25 ? n : normal;
+}
+
+float3 FlatNormal(uint2 id, Pixel p)
+{
+    return FlatNormalAt(id, p.depth, p.position, p.normal);
+}
+
 // How much of what it mirrors a surface sends back, as the engine reckons it (Karis's fit of the split sum).
 float MirrorPart(Pixel p)
 {
@@ -256,6 +286,13 @@ float4 Noise(uint2 id, uint salt)
     uint2 shift = uint2(n * 47u, n * 29u) + salt * uint2(17u, 41u);
     float4 blue = noise[(id + (salt == 0 ? 0u : shift / 64u + salt * uint2(23u, 11u))) & 63];
     return frac(blue + float(Count & 1023) * float4(0.61803399, 0.75487767, 0.56984029, 0.81917251));
+}
+
+// The same without time: for work on what many frames have already brought together, which new numbers would make flicker.
+float4 StillNoise(uint2 id, uint salt)
+{
+    Texture2D<float4> noise = ResourceDescriptorHeap[NoiseMap];
+    return noise[(id + salt * uint2(23u, 11u)) & 63];
 }
 
 void Frame3(float3 n, out float3 x, out float3 y)

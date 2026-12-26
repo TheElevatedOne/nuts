@@ -19,9 +19,12 @@ options menu.
 - **Ray tracing**: sun shadows, reflections and ambient light from rays against the level itself, so the ball also
   mirrors what isn't on the screen. The game ships without any ray tracing; the mod does it on a Direct3D 12 device
   next to the game's Direct3D 11 one.
-- **FSR upscaling**: FSR 4.1 or 3.1 instead of the game's own anti-aliasing, from Native to Ultra Performance.
+- **FSR upscaling**: FSR 4.1 or 3.1 instead of the game's own anti-aliasing, in six steps from Native over Ultra
+  Quality and Quality to Ultra Performance.
 - **FSR frame generation**: a computed picture between every two that the game draws. At 144 Hz the game draws 72 and
-  the monitor shows 144. Off by default, because steering gets a bit slower.
+  the monitor shows 144. **target fps** next to the switch sets the frames shown: it is the game's own "fps" option,
+  the game draws half of it, and a change is saved at once, as with the tick button of the game's options. Off by
+  default, because steering gets a bit slower.
 - **Textures**: 73 textures enlarged, and bump maps for nearly 7000 objects that had an empty one. You make this
   part [from your own copy of the game](#textures).
 - **Freeze fixes**: shaders are created while a level loads, textures stay in video memory, and memory is requested
@@ -35,9 +38,12 @@ Flights through the hub and levels 0 to 10 at 1920x1080 with the highest setting
 | | Average fps | 1 % lows | Slowest frame |
 |---|---|---|---|
 | Everything in the mod off | 181 to 430 | 113 to 301 | 46 ms |
-| Ray tracing, FSR Quality, textures and fixes | 163 to 261 | 144 to 224 | 7 ms |
+| Ray tracing, FSR Quality, textures and fixes | 160 to 257 | 142 to 215 | 19 ms |
+| The same with FSR Ultra Quality | 143 to 228 | 127 to 189 | 8 ms |
+| The same with FSR Native | 101 to 168 | 93 to 132 | 11 ms |
 
-The second flight was shorter. On longer ones a single frame of about 35 ms is left in level 5 and in the hub.
+The flights with ray tracing were shorter. On longer ones a single frame of about 35 ms is left in level 5 and in the
+hub.
 
 ## Requirements
 
@@ -101,12 +107,13 @@ another AMD card, change it in `tools/textures.py` and `tools/cook.py`.
 ## Settings
 
 Open the options and choose **graphics +**. Everything works at once, except the textures, which change at the next
-start.
+start. <kbd>B</kbd> on a controller and <kbd>Esc</kbd> go one menu up: from a page to **graphics +**, then to the
+game's options, then to the pause menu.
 
 | Entry | What it has |
 |---|---|
 | **preset** | `original`: the picture of the game without the mod. `enhanced`: FSR at full resolution and the textures. `ray traced`: ray tracing, FSR Quality and the textures (default) |
-| **fsr** | mode, version, sharpness, frame generation |
+| **fsr** | mode, version, sharpness, frame generation, target fps |
 | **ray tracing** | shadows, reflections and ambient light, each with its own switch |
 | **picture** | colour fringes, textures |
 

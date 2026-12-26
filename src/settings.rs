@@ -1,6 +1,5 @@
 //! What is switched on right now: at first what the config says, later what the player chose in the game.
 
-use crate::screen;
 use std::{
     path::PathBuf,
     sync::{
@@ -11,7 +10,7 @@ use std::{
 
 use crate::{
     config::{self, FrameGeneration, Mode, Picture, RayTracing, Upscaling},
-    log,
+    log, menu, screen,
 };
 
 #[derive(Clone, Default, PartialEq)]
@@ -74,6 +73,18 @@ pub fn choose(settings: Settings) {
         }
     }
     set(settings);
+}
+
+/// The same settings count as new, because something outside them that they depend on has changed.
+pub fn refresh() {
+    VERSION.fetch_add(1, Ordering::Release);
+}
+
+/// How many frames per second the game draws while frame generation doubles them: half of what the player wants to see, and at
+/// most half of what the monitor shows, because more would only be thrown away.
+pub fn drawn_rate() -> u32 {
+    let most = (screen::refresh_rate() / 2).max(1);
+    (menu::frame_target().unwrap_or(u32::MAX) / 2).max(30).min(most)
 }
 
 /// Another number after each change. 0 before the first.
@@ -162,8 +173,8 @@ impl Settings {
             set("r.PostProcessAAQuality", "4".into());
         }
         if self.frame_generation.enabled {
-            // The monitor shows two pictures per frame, so more frames than half its rate would only be thrown away.
-            set("t.MaxFPS", format!("{}", screen::refresh_rate() / 2));
+            // Two pictures are shown per frame.
+            set("t.MaxFPS", format!("{}", drawn_rate()));
         }
         out
     }

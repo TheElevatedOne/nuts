@@ -40,10 +40,14 @@ void main(uint2 id : SV_DispatchThreadID)
     }
     if (distance > 9e7 || least >= most)
     {
-        output[id] = float2(least > most ? center.x : least, center.y == -1.0 ? -1.0 : 0.0);
+        output[id] = float2(least > most ? center.x : least, center.y == -1.0 || center.y == -3.0 ? center.y : 0.0);
         return;
     }
     float3 position = Along(id + 0.5) * distance;
+    // Whether a neighbour lies on the same surface is asked of the surface itself, not of its bumps: with those the
+    // neighbours would count differently in every pixel, and the edge of a shadow would come out ragged.
+    Texture2D<float> depths = ResourceDescriptorHeap[DepthMap];
+    float3 flat = FlatNormalAt(id, depths[id], position, g.normal);
     // How wide the half-shadow is here, from what blocks the light nearby.
     float width = 0.0, blockers = 0.0;
     float4 noise = Noise(id, 3);
@@ -57,7 +61,7 @@ void main(uint2 id : SV_DispatchThreadID)
         float2 offset = float2(DISK[i].x * turn.x - DISK[i].y * turn.y, DISK[i].x * turn.y + DISK[i].y * turn.x) * reach;
         int2 at = clamp(int2(round(float2(id) + offset)), 0, int2(Size) - 1);
         float2 s = input[at];
-        float off = abs(dot(Along(at + 0.5) * asfloat(guides[at].x) - position, g.normal));
+        float off = abs(dot(Along(at + 0.5) * asfloat(guides[at].x) - position, flat));
         float w = s.y < 0.0 ? 0.0 : exp(-off / (slope * 1.5 + 0.2));
         samples[i] = s;
         used[i] = w;
@@ -82,10 +86,10 @@ void main(uint2 id : SV_DispatchThreadID)
         float2 offset = float2(DISK[k].x * turn.x - DISK[k].y * turn.y, DISK[k].x * turn.y + DISK[k].y * turn.x) * min(width, 40.0);
         int2 at = clamp(int2(round(float2(id) + offset)), 0, int2(Size) - 1);
         float2 s = input[at];
-        float off = abs(dot(Along(at + 0.5) * asfloat(guides[at].x) - position, g.normal));
+        float off = abs(dot(Along(at + 0.5) * asfloat(guides[at].x) - position, flat));
         float w = s.y < 0.0 ? 0.0 : exp(-off / (slope * 1.5 + 0.2));
         sum += s.x * w;
         weight += w;
     }
-    output[id] = float2(sum / weight, center.y == -1.0 ? -1.0 : width);
+    output[id] = float2(sum / weight, center.y == -1.0 || center.y == -3.0 ? center.y : width);
 }

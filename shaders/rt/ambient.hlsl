@@ -36,7 +36,7 @@ void main(uint2 half_ : SV_DispatchThreadID)
         if (!hit.back)
         {
             if (!FromPicture(hit.position, direction, hit.normal, light))
-                light = Estimate(hit, p.distance + hit.t, Noise(half_, 4).xyz);
+                light = Estimate(hit, p.distance + hit.t, Noise(half_, 4).xyz, false);
             // Where light is baked in, only what no light could make so bright is new: it glows by itself.
             if (SunBounce == 0.0)
                 light = max(light - (Sun * 2.5 + SkyLight(hit.normal)) * PreExposure, 0.0);

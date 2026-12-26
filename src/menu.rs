@@ -6,7 +6,7 @@ use std::{
     collections::HashMap,
     sync::{
         Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
     time::Instant,
 };
@@ -65,6 +65,125 @@ pub fn repair_sharp_switch() {
     FIX_SHARP.store(true, Ordering::Relaxed);
 }
 
+/// The number of the game's own "fps" option, and the frames per second that its values stand for.
+const MAX_FPS: u8 = 0x10;
+const RATES: [u32; 6] = [30, 60, 90, 120, 144, 200];
+/// What is chosen there; 0 while that is not known.
+static TARGET: AtomicU32 = AtomicU32::new(0);
+
+/// The frames per second that the player wants to see, from the game's own options.
+pub fn frame_target() -> Option<u32> {
+    Some(TARGET.load(Ordering::Relaxed)).filter(|&rate| rate != 0)
+}
+
+/// Reads the target again. A new one changes what the mod asks of the engine.
+unsafe fn watch_target() {
+    // SAFETY: game thread.
+    let chosen = unsafe { option_value(MAX_FPS).map(|value| value.read()) };
+    let rate = chosen.and_then(|i| RATES.get(i as usize).copied()).unwrap_or(0);
+    if TARGET.swap(rate, Ordering::Relaxed) != rate {
+        settings::refresh();
+    }
+}
+
+/// The game's own save, as the tick button of its options does it. Without it the game takes a change of its options back
+/// when the menu closes, and the mod's settings all hold at once.
+unsafe fn save_options() {
+    // SAFETY: game thread; the game instance is looked up anew, and its function takes nothing.
+    unsafe {
+        let instance = uobject::find_object(|o| !o.class().is_null() && o.class().name() == "VGameInstance_C" && !o.name().starts_with("Default__"));
+        let saved = instance.and_then(|instance| Some((instance, instance.class().member("SaveGame")?)));
+        match saved.map(|(instance, save)| instance.call_function(save, &mut [0u64; 2])) {
+            Some(Ok(())) => {}
+            Some(Err(e)) => log!("settings page: the target is not saved, {e}"),
+            None => log!("settings page: the target is not saved, the game's save is not found"),
+        }
+    }
+}
+
+/// The menu's own `Back` while the mod has it, and whether it can't be had.
+static TAKEN: AtomicUsize = AtomicUsize::new(0);
+static NO_BACK: AtomicBool = AtomicBool::new(false);
+/// `FFrame::Code`: how far the Blueprint that calls a function has come in its own code.
+const FRAME_CODE: usize = 0x20;
+/// What stands there after the last parameter of a call.
+const END_OF_PARAMETERS: u8 = 0x16;
+
+/// From now on the game's "back" (B on a controller) comes to the mod instead of closing the whole options menu.
+///
+/// The player's Blueprint calls the menu's `Back`. Blueprints call each other without looking at a function's code, unless the
+/// function is marked as machine code; so it is marked while one of the mod's pages is open.
+unsafe fn take_back(widget: Object) {
+    if NO_BACK.load(Ordering::Relaxed) || TAKEN.load(Ordering::Relaxed) != 0 {
+        return;
+    }
+    // SAFETY: game thread, a live widget; the function is checked before it is changed.
+    unsafe {
+        let original = ORIGINAL.load(Ordering::Acquire);
+        let back = widget.class().member("Back").filter(|back| {
+            original != 0 && !back.is_native_function() && ((back.0 + FUNCTION_CODE) as *const usize).read() == original
+        });
+        let Some(back) = back else {
+            log!("the back button still closes the whole options menu: the menu's Back is not as expected");
+            NO_BACK.store(true, Ordering::Relaxed);
+            return;
+        };
+        ((back.0 + FUNCTION_CODE) as *mut usize).write(on_back as Native as usize);
+        back.set_native_function(true);
+        TAKEN.store(back.0, Ordering::Relaxed);
+    }
+}
+
+/// The game's "back" is its own again.
+unsafe fn give_back() {
+    let back = Object(TAKEN.swap(0, Ordering::Relaxed));
+    if back.is_null() || !uobject::is_live(back.0) {
+        return;
+    }
+    // SAFETY: game thread; a live object that still has the mod's code is the function that `take_back` changed.
+    unsafe {
+        let slot = (back.0 + FUNCTION_CODE) as *mut usize;
+        if slot.read() == on_back as Native as usize {
+            back.set_native_function(false);
+            slot.write(ORIGINAL.load(Ordering::Acquire));
+        }
+    }
+}
+
+unsafe extern "system" fn on_back(widget: usize, stack: usize, _result: usize) {
+    // Machine code takes its parameters off the caller's code itself. This function has none, only the mark at their end.
+    if let Some(code) = uobject::read_usize(stack + FRAME_CODE).filter(|&code| uobject::read::<1>(code) == Some([END_OF_PARAMETERS])) {
+        // SAFETY: the engine's own frame of the calling Blueprint, which is just at that mark.
+        unsafe { ((stack + FRAME_CODE) as *mut usize).write(code + 1) };
+    }
+    // SAFETY: game thread, called by the engine for a live menu.
+    let done = std::panic::catch_unwind(|| unsafe { back(Object(widget)) });
+    let problem = match done {
+        Ok(Ok(())) => return,
+        Ok(Err(e)) => e,
+        Err(_) => "an error inside the mod".into(),
+    };
+    log!("the settings page is off: {problem}");
+    BROKEN.store(true, Ordering::Relaxed);
+}
+
+/// One page up if one of the mod's pages is open; otherwise what the game does.
+unsafe fn back(widget: Object) -> Result<(), String> {
+    let Ok(mut now) = MENU_NOW.try_lock() else { return Ok(()) };
+    // SAFETY: as for `on_back`.
+    unsafe {
+        match now.as_mut() {
+            Some(menu) if menu.widget == widget && menu.page.is_some() && !BROKEN.load(Ordering::Relaxed) => menu.up(),
+            _ => {
+                let function = Object(TAKEN.load(Ordering::Relaxed));
+                give_back();
+                drop(now);
+                if function.is_null() { Ok(()) } else { widget.call_function(function, &mut [0u64; 2]) }
+            }
+        }
+    }
+}
+
 /// Where the value of one of the game's own options is.
 unsafe fn option_value(number: u8) -> Option<*mut i32> {
     let map = OPTIONS.load(Ordering::Relaxed);
@@ -102,6 +221,9 @@ pub fn frame(number: u64) {
             }
             return;
         };
+        if number % 30 == 0 {
+            watch_target();
+        }
         let open = pause::motion_in_pause().is_some() || watch.flags.iter().any(|&at| (at as *const u8).read() != 0);
         if !open || number < watch.next {
             return;
@@ -198,6 +320,8 @@ unsafe fn tick(widget: Object) -> Result<(), String> {
     unsafe {
         let tree = widget.object("WidgetTree").ok_or("no WidgetTree")?;
         if now.as_ref().is_none_or(|menu| !menu.belongs_to(tree)) {
+            // A menu that went away with one of the mod's pages open.
+            give_back();
             *now = Some(Menu::new(widget, tree)?);
         }
         now.as_mut().expect("just made").tick()
@@ -493,6 +617,9 @@ struct Menu {
     /// What the menu itself shows, while one of the mod's pages is in its place.
     others: Vec<(Object, u8)>,
     frames: (u32, Instant),
+    /// What the game's own buttons for fewer and more frames per second do, and where the menu keeps their value.
+    rate_steps: [Option<Object>; 2],
+    rate_step: Option<usize>,
 }
 
 unsafe fn bytes_of(object: Object, property: &str) -> Result<Vec<u8>, String> {
@@ -532,7 +659,7 @@ impl Menu {
             let entry = make.button(1024.0, 890.0, 50.0)?;
             let entry_label = make.text([1080.0, 900.0, 300.0, 42.0], LEFT)?;
             let title = make.text([LABEL_X, 420.0, 500.0, 42.0], LEFT)?;
-            let rate = make.text([LABEL_X, 900.0, 300.0, 42.0], LEFT)?;
+            let rate = make.text([LABEL_X, 900.0, 500.0, 42.0], LEFT)?;
             let back = make.button(1515.0, 880.0, 70.0)?;
             let mut rows = Vec::new();
             for i in 0..ROWS {
@@ -568,6 +695,10 @@ impl Menu {
                 brush,
                 others: Vec::new(),
                 frames: (0, Instant::now()),
+                rate_steps: ["BndEvt__fps_minus_K2Node_", "BndEvt__fps_plus_K2Node_"].map(|start| {
+                    widget.class().member_where(|name| name.starts_with(start) && name.ends_with("OnButtonClickedEvent__DelegateSignature"))
+                }),
+                rate_step: widget.property("opt_max_fps").filter(|&(_, size)| size == 4).map(|(at, _)| at),
             };
             menu.show_entry()?;
             Ok(menu)
@@ -635,13 +766,14 @@ impl Menu {
             self.frames.0 += 1;
             let time = self.frames.1.elapsed().as_secs_f32();
             if time > 0.5 {
-                let doubled = if settings::get().frame_generation.enabled { 2.0 } else { 1.0 };
-                let rate = format!("fps {:.0}", self.frames.0 as f32 / time * doubled);
+                let drawn = self.frames.0 as f32 / time;
+                // Frame generation shows two pictures for each that the game draws.
+                let rate = if settings::get().frame_generation.enabled { format!("fps {:.0} ({drawn:.0} drawn)", drawn * 2.0) } else { format!("fps {drawn:.0}") };
                 self.rate.set(&mut self.kit, &rate)?;
                 self.frames = (0, Instant::now());
             }
             if self.back.tick(&self.kit, &self.styles)? {
-                return if page == Page::Start { self.close() } else { self.open(Page::Start, Some(page)) };
+                return self.up();
             }
             let items = page.items();
             let mut used = None;
@@ -669,15 +801,44 @@ impl Menu {
                         settings::choose(new);
                         self.fill(page)?;
                     }
+                    Action::Target => {
+                        self.change_target(step)?;
+                        self.fill(page)?;
+                    }
                 }
             }
             Ok(())
         }
     }
 
+    /// One page up: from a page to the mod's first one, from there to the menu's own.
+    unsafe fn up(&mut self) -> Result<(), String> {
+        match self.page {
+            Some(Page::Start) => unsafe { self.close() },
+            Some(page) => unsafe { self.open(Page::Start, Some(page)) },
+            None => Ok(()),
+        }
+    }
+
+    /// Presses the game's own button for fewer or more frames per second, so that its page and its save file have the value too.
+    unsafe fn change_target(&mut self, step: i32) -> Result<(), String> {
+        let (Some(press), Some(at)) = (self.rate_steps[usize::from(step > 0)], self.rate_step) else { return Ok(()) };
+        // SAFETY: game thread; a property of the live menu and one of its own functions, which takes nothing.
+        unsafe {
+            // The game's buttons don't all stop at the ends by themselves.
+            if (0..RATES.len() as i32).contains(&((at as *const i32).read() + step.signum())) {
+                self.widget.call_function(press, &mut [0u64; 2])?;
+                save_options();
+                watch_target();
+            }
+        }
+        Ok(())
+    }
+
     /// The menu's own parts make room, except for the background and the game's name.
     unsafe fn hide_others(&mut self) -> Result<(), String> {
         unsafe {
+            take_back(self.widget);
             self.entry.set(&self.kit, &self.styles, None)?;
             self.entry_label.set(&mut self.kit, "")?;
             let mine = self.mine();
@@ -724,9 +885,9 @@ impl Menu {
             for (i, row) in self.rows.iter_mut().enumerate() {
                 let y = FIRST_ROW + ROW * i as f32 - 25.0;
                 let item = items.get(i);
-                let pair = item.is_some_and(|item| matches!(item.action, Action::Change(_)));
+                let pair = item.is_some_and(|item| matches!(item.action, Action::Change(_) | Action::Target));
                 let look = item.map(|item| match item.action {
-                    Action::Change(_) => MORE,
+                    Action::Change(_) | Action::Target => MORE,
                     Action::Open(_) => RING,
                     Action::Switch(is_on, _) => if is_on(&now) { DISC } else { RING },
                 });
@@ -749,6 +910,7 @@ impl Menu {
     /// Back to the menu's own page.
     unsafe fn close(&mut self) -> Result<(), String> {
         unsafe {
+            give_back();
             self.page = None;
             self.back.set(&self.kit, &self.styles, None)?;
             self.title.set(&mut self.kit, "")?;
@@ -786,6 +948,8 @@ enum Action {
     Change(fn(&mut Settings, i32)),
     /// On or off.
     Switch(fn(&Settings) -> bool, fn(&mut Settings, i32)),
+    /// One step down or up of the frames per second in the game's own options.
+    Target,
 }
 
 struct Item {
@@ -798,13 +962,19 @@ fn none(_: &Settings) -> String {
     String::new()
 }
 
-const MODES: [(Mode, &str); 6] = [
+/// The frames per second to show. With frame generation the game draws half of them, which the line at the bottom says.
+fn target(_: &Settings) -> String {
+    frame_target().map_or(String::new(), |rate| rate.to_string())
+}
+
+const MODES: [(Mode, &str); 7] = [
     (Mode::Off, "off"),
     (Mode::Native, "native"),
+    (Mode::UltraQuality, "ultra quality"),
     (Mode::Quality, "quality"),
     (Mode::Balanced, "balanced"),
     (Mode::Performance, "performance"),
-    (Mode::UltraPerformance, "ultra"),
+    (Mode::UltraPerformance, "ultra performance"),
 ];
 
 /// The entry `step` places further, without going round at the ends.
@@ -860,6 +1030,7 @@ impl Page {
                     value: none,
                     action: Switch(|s| s.frame_generation.enabled, |s, _| s.frame_generation.enabled = !s.frame_generation.enabled),
                 },
+                Item { label: "target fps", value: target, action: Action::Target },
             ],
             Page::RayTracing => &[
                 Item { label: "ray tracing", value: none, action: Switch(|s| s.ray_tracing.enabled, |s, _| s.ray_tracing.enabled = !s.ray_tracing.enabled) },
