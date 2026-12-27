@@ -55,6 +55,8 @@ struct Screen {
     /// One of the two shows it.
     plain: Option<IDXGISwapChain>,
     generated: Option<IDXGISwapChain4>,
+    /// AMD's swap chain has shown pictures in the window.
+    flipped: bool,
     failed: bool,
 }
 
@@ -108,7 +110,17 @@ pub fn refresh_rate() -> u32 {
 ///
 /// # Safety
 /// `factory` must be a live `IDXGIFactory`.
-pub unsafe fn watch(factory: *mut c_void) {
+pub unsafe fn watch(factory: *mut c_void, identifier: *const GUID) {
+    // On Windows Direct3D itself comes through here for factories of its own. Only these kinds are known to make swap chains
+    // where this module looks.
+    let known = [
+        IDXGIFactory::IID, IDXGIFactory1::IID, IDXGIFactory2::IID, IDXGIFactory3::IID, IDXGIFactory4::IID, IDXGIFactory5::IID, IDXGIFactory6::IID,
+        IDXGIFactory7::IID,
+    ];
+    // SAFETY: the caller's identifier.
+    if identifier.is_null() || !known.contains(unsafe { &*identifier }) {
+        return;
+    }
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         // SAFETY: the vtable of a live object, whose methods have the same places in every version of the interface.
@@ -156,13 +168,17 @@ unsafe extern "system" fn create(factory: *mut c_void, device: *mut c_void, desc
             picture: None,
             plain: Some(plain),
             generated: None,
+            flipped: false,
             failed: false,
         };
         if let Err(e) = screen.picture() {
             log!("the game's swap chain stays its own: {}", text(e));
             return None;
         }
-        log!("the game's pictures go through the mod: {}x{}, format {}", game.BufferDesc.Width, game.BufferDesc.Height, game.BufferDesc.Format.0);
+        log!(
+            "the game's pictures go through the mod: {}x{}, format {}, {} buffers, swap effect {}, flags {:#x}",
+            game.BufferDesc.Width, game.BufferDesc.Height, game.BufferDesc.Format.0, game.BufferCount, game.SwapEffect.0, game.Flags
+        );
         WINDOW.store(game.OutputWindow.0 as usize, Ordering::Relaxed);
         *current = Some(screen);
         Some(IDXGISwapChain::from(Chain))
@@ -209,9 +225,16 @@ impl Screen {
 
     fn create_plain(&mut self) -> Result<()> {
         let mut chain = std::ptr::null_mut();
+        let mut description = self.game;
+        // AMD's swap chain flips its pictures into the window, and Windows takes no pictures of the older kind for such a
+        // window afterwards.
+        if self.flipped && ![DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_SWAP_EFFECT_FLIP_DISCARD].contains(&description.SwapEffect) {
+            description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+            description.BufferCount = description.BufferCount.max(2);
+        }
         // SAFETY: the factory's own function, as the game called it.
         unsafe {
-            std::mem::transmute::<usize, CreateFn>(CREATE.load(Ordering::Acquire))(self.factory.as_raw(), self.device.as_raw(), &self.game, &mut chain).ok()?;
+            std::mem::transmute::<usize, CreateFn>(CREATE.load(Ordering::Acquire))(self.factory.as_raw(), self.device.as_raw(), &description, &mut chain).ok()?;
             self.plain = Some(IDXGISwapChain::from_raw(chain));
         }
         Ok(())
@@ -252,6 +275,7 @@ impl Screen {
             None => self.plain = plain,
             Some(Ok(chain)) => {
                 self.generated = Some(chain);
+                self.flipped = true;
                 GENERATES.store(true, Ordering::Relaxed);
                 if fullscreen {
                     self.set_fullscreen(true, output.as_ref());
@@ -288,7 +312,7 @@ impl Screen {
 
     /// The same, for good.
     fn give_up(&mut self, reason: &str) {
-        log!("no frame generation: {reason}");
+        settings::rule_out(settings::Part::FrameGeneration, reason);
         self.failed = true;
         self.stop_generation();
     }

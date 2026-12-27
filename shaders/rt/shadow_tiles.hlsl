@@ -7,8 +7,8 @@ void main(uint2 tile : SV_DispatchThreadID)
 {
     if (any(tile >= (Size + 7) / 8))
         return;
-    Texture2D<float2> input = ResourceDescriptorHeap[P0.x];
-    RWTexture2D<float2> output = ResourceDescriptorHeap[P0.y];
+    Texture2D<float2> input = Pairs[P0.x];
+    RWTexture2D<float2> output = OutPairs[P0.y];
     float lit = 0.0, count = 0.0, widest = 0.0;
     for (uint i = 0; i < 16; i++)
     {

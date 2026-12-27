@@ -115,7 +115,7 @@ macro_rules! factory {
             unsafe {
                 let result = std::mem::transmute::<usize, Export>(function)($($argument,)* identifier, out);
                 if result.is_ok() && !out.is_null() {
-                    screen::watch(*out);
+                    screen::watch(*out, identifier);
                 }
                 result
             }

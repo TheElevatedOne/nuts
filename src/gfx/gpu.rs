@@ -1,7 +1,10 @@
 //! The Direct3D 12 device that ray tracing runs on, next to the game's Direct3D 11 one, and the small things that
 //! everything on it needs: a command list per frame, buffers, descriptors, compute shaders and timing.
 
-use std::{collections::VecDeque, ffi::c_void};
+use std::{
+    collections::{HashMap, VecDeque},
+    ffi::c_void,
+};
 
 use windows::{
     Win32::{
@@ -22,7 +25,10 @@ use windows::{
 /// Frames that may be on their way at once.
 pub const FRAMES: usize = 3;
 const DESCRIPTORS: u32 = 8192;
+/// The root parameter that is the whole descriptor heap, as in `shaders/rt/common.hlsli`.
+const ROOT_HEAP: u32 = 6;
 use super::bridge::Bridge;
+use crate::log;
 
 const TIMESTAMPS: u32 = 64;
 
@@ -64,8 +70,25 @@ struct Slot {
     marks: Vec<&'static str>,
 }
 
+/// A compute shader, and which of its numbers are textures: 1 one that it reads, 2 one that it writes (`tools/uses.py`).
+pub struct Pass {
+    state: ID3D12PipelineState,
+    uses: [u8; 16],
+}
+
+const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+const WRITTEN: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+
 pub struct Gpu {
     pub device: ID3D12Device5,
+    /// What the graphics card can do.
+    pub card: &'static super::card::Card,
+    /// The texture that each descriptor shows, and whether shaders write through it. 0 for anything else.
+    views: Vec<(usize, bool)>,
+    /// The textures that are not in the common state at this point of the list.
+    states: HashMap<usize, (ID3D12Resource, D3D12_RESOURCE_STATES)>,
+    /// Descriptors of textures that every pass of this list may read.
+    read_by_all: Vec<u32>,
     /// Of the lane in use.
     pub queue: ID3D12CommandQueue,
     pub list: ID3D12GraphicsCommandList4,
@@ -131,11 +154,7 @@ impl Gpu {
             create(adapter.as_raw(), D3D_FEATURE_LEVEL_12_0.0, &ID3D12Device::IID, &mut device).ok().map_err(|e| format!("D3D12CreateDevice: {}", text(e)))?;
             let device: ID3D12Device5 = ID3D12Device::from_raw(device).cast().map_err(|e| format!("ID3D12Device5: {}", text(e)))?;
 
-            let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
-            let _ = device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, (&raw mut options).cast(), size_of_val(&options) as u32);
-            if options.RaytracingTier.0 < D3D12_RAYTRACING_TIER_1_1.0 {
-                return Err(format!("the graphics card or driver has no ray queries (tier {})", options.RaytracingTier.0));
-            }
+            let card = super::card::of(&device, adapter);
 
             let make = |what: &str| { let what = what.to_owned(); move |e| format!("{what}: {}", text(e)) };
             let lane = Lane::new(&device, D3D12_COMMAND_LIST_TYPE_DIRECT)?;
@@ -176,6 +195,10 @@ impl Gpu {
             let mut dispatch: Option<ID3D12CommandSignature> = None;
             device.CreateCommandSignature(&signature, None, &mut dispatch).map_err(make("command signature"))?;
             Ok(Gpu {
+                card,
+                views: Vec::new(),
+                states: HashMap::new(),
+                read_by_all: Vec::new(),
                 dispatch: dispatch.ok_or("no command signature")?,
                 beside: false,
                 upload_size,
@@ -252,6 +275,8 @@ impl Gpu {
             self.list.SetDescriptorHeaps(&[Some(self.heap.clone())]);
             if let Some(root) = &self.root {
                 self.list.SetComputeRootSignature(root);
+                // The shaders find every texture and buffer by its number in the heap.
+                self.list.SetComputeRootDescriptorTable(ROOT_HEAP, self.heap.GetGPUDescriptorHandleForHeapStart());
             }
         }
         self.mark("start");
@@ -260,6 +285,7 @@ impl Gpu {
 
     /// Ends the list and sends it to the GPU, after what the bridge has handed over.
     pub fn end(&mut self, bridge: &mut Bridge) -> Result<(), String> {
+        self.settle();
         self.mark("end");
         // SAFETY: the list was started by `begin`.
         unsafe {
@@ -285,10 +311,11 @@ impl Gpu {
     }
 
     /// Runs a shader over a picture of this size, with these numbers as its `P0` to `P3`.
-    pub fn run(&mut self, name: &'static str, pipeline: &ID3D12PipelineState, numbers: &[u32], size: [u32; 2]) {
+    pub fn run(&mut self, name: &'static str, pass: &Pass, numbers: &[u32], size: [u32; 2]) {
+        self.ready_for(name, pass, numbers);
         // SAFETY: the pipelines share one root signature, whose first parameter takes up to 16 numbers.
         unsafe {
-            self.list.SetPipelineState(pipeline);
+            self.list.SetPipelineState(&pass.state);
             self.list.SetComputeRoot32BitConstants(0, numbers.len().min(16) as u32, numbers.as_ptr().cast(), 0);
             self.list.Dispatch(size[0].div_ceil(8), size[1].div_ceil(8), 1);
         }
@@ -296,14 +323,85 @@ impl Gpu {
     }
 
     /// Runs a shader as often as the first three numbers of a buffer say.
-    pub fn run_counted(&mut self, name: &'static str, pipeline: &ID3D12PipelineState, numbers: &[u32], counts: &ID3D12Resource) {
+    pub fn run_counted(&mut self, name: &'static str, pass: &Pass, numbers: &[u32], counts: &ID3D12Resource) {
+        self.ready_for(name, pass, numbers);
         // SAFETY: as above; the buffer is in the state for it.
         unsafe {
-            self.list.SetPipelineState(pipeline);
+            self.list.SetPipelineState(&pass.state);
             self.list.SetComputeRoot32BitConstants(0, numbers.len().min(16) as u32, numbers.as_ptr().cast(), 0);
             self.list.ExecuteIndirect(&self.dispatch, 1, counts, 0, None, 0);
         }
         self.done(name);
+    }
+
+    /// Textures that every pass from here to the end of the list may read, by their descriptors.
+    pub fn read_by_all(&mut self, views: &[u32]) {
+        self.read_by_all = views.to_vec();
+    }
+
+    /// Brings a texture into a state for what comes next in the list. `end` takes all of them back to the common state, in
+    /// which the next list and Direct3D 11 expect them.
+    pub fn want(&mut self, resource: &ID3D12Resource, state: D3D12_RESOURCE_STATES) {
+        let key = resource.as_raw() as usize;
+        let before = self.states.get(&key).map_or(D3D12_RESOURCE_STATE_COMMON, |(_, state)| *state);
+        if before != state {
+            transitions(&self.list, &[(resource, before, state)]);
+            self.states.insert(key, (resource.clone(), state));
+        }
+    }
+
+    /// Brings every texture that a pass uses into the state for it. Direct3D 12 wants to be told each time a texture goes from
+    /// being written to being read or back.
+    fn ready_for(&mut self, name: &'static str, pass: &Pass, numbers: &[u32]) {
+        let mut wanted: Vec<(usize, D3D12_RESOURCE_STATES)> = Vec::with_capacity(self.read_by_all.len() + 8);
+        for view in &self.read_by_all {
+            match self.views.get(*view as usize) {
+                Some(&(texture, _)) if texture != 0 => wanted.push((texture, READ)),
+                _ => {}
+            }
+        }
+        for (&number, &kind) in numbers.iter().zip(&pass.uses) {
+            // A number that is no descriptor stands for "no texture".
+            let Some(&(texture, writes)) = self.views.get(number as usize) else { continue };
+            if kind == 0 || texture == 0 {
+                continue;
+            }
+            if writes != (kind == 2) {
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| log!("error: pass {name} got a descriptor of the wrong kind"));
+            }
+            match wanted.iter_mut().find(|(other, _)| *other == texture) {
+                // A pass doesn't read what it writes.
+                Some(entry) if kind == 2 => entry.1 = WRITTEN,
+                Some(_) => {}
+                None => wanted.push((texture, if kind == 2 { WRITTEN } else { READ })),
+            }
+        }
+        let mut changes = Vec::with_capacity(wanted.len());
+        for (texture, state) in wanted {
+            let before = self.states.get(&texture).map_or(D3D12_RESOURCE_STATE_COMMON, |(_, state)| *state);
+            if before != state {
+                let pointer = texture as *mut c_void;
+                // SAFETY: a texture whose descriptor is in use is alive.
+                let Some(resource) = (unsafe { ID3D12Resource::from_raw_borrowed(&pointer) }) else { continue };
+                self.states.insert(texture, (resource.clone(), state));
+                changes.push((texture, before, state));
+            }
+        }
+        if !changes.is_empty() {
+            let changes: Vec<_> = changes.iter().filter_map(|(texture, before, after)| Some((&self.states.get(texture)?.0, *before, *after))).collect();
+            transitions(&self.list, &changes);
+        }
+    }
+
+    /// Every texture back to the common state.
+    fn settle(&mut self) {
+        let changes: Vec<_> = self.states.values().map(|(resource, state)| (resource, *state, D3D12_RESOURCE_STATE_COMMON)).collect();
+        if !changes.is_empty() {
+            transitions(&self.list, &changes);
+        }
+        self.states.clear();
+        self.read_by_all.clear();
     }
 
     fn done(&mut self, name: &'static str) {
@@ -386,6 +484,7 @@ impl Gpu {
             assert!(self.next_descriptor < DESCRIPTORS, "out of descriptors");
             self.next_descriptor - 1
         });
+        self.shows(index, 0, false);
         // SAFETY: inside the heap.
         let start = unsafe { self.heap.GetCPUDescriptorHandleForHeapStart() };
         (index, D3D12_CPU_DESCRIPTOR_HANDLE { ptr: start.ptr + index as usize * self.heap_step })
@@ -396,13 +495,22 @@ impl Gpu {
         let (index, handle) = self.descriptor();
         // SAFETY: a free descriptor.
         unsafe { self.device.CreateShaderResourceView(resource, description.map(std::ptr::from_ref), handle) };
+        self.shows(index, resource.as_raw() as usize, false);
         index
+    }
+
+    fn shows(&mut self, index: u32, texture: usize, writes: bool) {
+        if self.views.len() <= index as usize {
+            self.views.resize(index as usize + 1, (0, false));
+        }
+        self.views[index as usize] = (texture, writes);
     }
 
     pub fn uav(&mut self, resource: &ID3D12Resource) -> u32 {
         let (index, handle) = self.descriptor();
         // SAFETY: as above.
         unsafe { self.device.CreateUnorderedAccessView(resource, None, None, handle) };
+        self.shows(index, resource.as_raw() as usize, true);
         index
     }
 
@@ -462,7 +570,7 @@ impl Gpu {
     }
 
     /// A compute shader. All of them carry the same root signature.
-    pub fn pipeline(&mut self, name: &str, code: &[u8]) -> Result<ID3D12PipelineState, String> {
+    pub fn pipeline(&mut self, name: &str, code: &[u8], uses: &[u8; 16]) -> Result<Pass, String> {
         // SAFETY: `code` is a complete shader container.
         unsafe {
             if self.root.is_none() {
@@ -476,12 +584,13 @@ impl Gpu {
             };
             let pipeline = self.device.CreateComputePipelineState(&description).map_err(|e| format!("shader {name}: {}", text(e)));
             std::mem::ManuallyDrop::drop(&mut description.pRootSignature);
-            pipeline
+            Ok(Pass { state: pipeline?, uses: *uses })
         }
     }
 
     /// Copies uploaded rows into a part of a texture, which has to be in the common state.
-    pub fn copy_to_texture(&self, upload: &Upload, footprint: D3D12_SUBRESOURCE_FOOTPRINT, texture: &ID3D12Resource, part: u32) {
+    pub fn copy_to_texture(&mut self, upload: &Upload, footprint: D3D12_SUBRESOURCE_FOOTPRINT, texture: &ID3D12Resource, part: u32) {
+        self.want(texture, D3D12_RESOURCE_STATE_COPY_DEST);
         let mut from = D3D12_TEXTURE_COPY_LOCATION {
             pResource: std::mem::ManuallyDrop::new(Some(upload.resource.clone())),
             Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,

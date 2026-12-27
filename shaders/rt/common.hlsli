@@ -1,11 +1,37 @@
 // Shared by all ray tracing shaders: the root signature, the engine's view and the level.
 
-#define ROOT "RootFlags(CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED)," \
+#define ROOT \
     "RootConstants(num32BitConstants=16, b0)," \
     "CBV(b1), CBV(b2)," \
-    "SRV(t0), SRV(t1), SRV(t2)," \
+    "SRV(t0, flags=DATA_VOLATILE), SRV(t1, flags=DATA_VOLATILE), SRV(t2, flags=DATA_VOLATILE)," \
+    "DescriptorTable(" \
+    "SRV(t0, space=1, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE)," \
+    "SRV(t0, space=2, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE)," \
+    "SRV(t0, space=3, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE)," \
+    "SRV(t0, space=4, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE)," \
+    "SRV(t0, space=5, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE)," \
+    "SRV(t0, space=6, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE)," \
+    "UAV(u0, space=1, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE)," \
+    "UAV(u0, space=2, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE)," \
+    "UAV(u0, space=3, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE)," \
+    "UAV(u0, space=4, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE)," \
+    "UAV(u0, space=5, numDescriptors=unbounded, offset=0, flags=DESCRIPTORS_VOLATILE | DATA_VOLATILE))," \
     "StaticSampler(s0, filter=FILTER_MIN_MAG_MIP_LINEAR, addressU=TEXTURE_ADDRESS_CLAMP, addressV=TEXTURE_ADDRESS_CLAMP, addressW=TEXTURE_ADDRESS_CLAMP)," \
     "StaticSampler(s1, filter=FILTER_MIN_MAG_MIP_LINEAR)"
+
+// Everything in the mod's descriptor heap by its number, once for each kind of thing. Shader model 6.6 can do that without a
+// table, but Windows 10 only has 6.5.
+Texture2D<float> Values[] : register(t0, space1);
+Texture2D<float2> Pairs[] : register(t0, space2);
+Texture2D<float4> Pictures[] : register(t0, space3);
+Texture2D<uint2> Codes[] : register(t0, space4);
+TextureCube<float4> Cubes[] : register(t0, space5);
+ByteAddressBuffer Bytes[] : register(t0, space6);
+RWTexture2D<float> OutValues[] : register(u0, space1);
+RWTexture2D<float2> OutPairs[] : register(u0, space2);
+RWTexture2D<float4> OutPictures[] : register(u0, space3);
+RWTexture2D<uint2> OutCodes[] : register(u0, space4);
+RWByteAddressBuffer OutBytes[] : register(u0, space5);
 
 // Per pass: mostly numbers of textures in the descriptor heap.
 cbuffer Pass : register(b0)
@@ -180,9 +206,9 @@ bool OnBall(float3 position)
 
 Pixel LoadPixel(uint2 id)
 {
-    Texture2D<float> depths = ResourceDescriptorHeap[DepthMap];
-    Texture2D<float4> surfaces = ResourceDescriptorHeap[SurfaceMap];
-    Texture2D<float4> colors = ResourceDescriptorHeap[ColorMap];
+    Texture2D<float> depths = Values[DepthMap];
+    Texture2D<float4> surfaces = Pictures[SurfaceMap];
+    Texture2D<float4> colors = Pictures[ColorMap];
     Pixel p;
     p.depth = depths[id];
     float4 surface = surfaces[id];
@@ -204,7 +230,7 @@ Pixel LoadPixel(uint2 id)
 // of the material in it, which would push the start of a ray, or a comparison of places, another way in every pixel.
 float3 FlatNormalAt(uint2 id, float depth, float3 position, float3 normal)
 {
-    Texture2D<float> depths = ResourceDescriptorHeap[DepthMap];
+    Texture2D<float> depths = Values[DepthMap];
     int2 last = int2(Size) - 1;
     float4 near = float4(depths[clamp(int2(id) + int2(-1, 0), 0, last)], depths[clamp(int2(id) + int2(1, 0), 0, last)],
         depths[clamp(int2(id) + int2(0, -1), 0, last)], depths[clamp(int2(id) + int2(0, 1), 0, last)]);
@@ -269,7 +295,7 @@ float MirrorPart(Pixel p)
 // The pixel that a ray of a list belongs to.
 bool FromList(uint list, uint index, out uint2 id)
 {
-    ByteAddressBuffer rays = ResourceDescriptorHeap[list];
+    ByteAddressBuffer rays = Bytes[list];
     id = 0;
     if (index >= rays.Load(12))
         return false;
@@ -281,7 +307,7 @@ bool FromList(uint list, uint index, out uint2 id)
 // Four numbers per pixel, spread evenly over the picture and over time.
 float4 Noise(uint2 id, uint salt)
 {
-    Texture2D<float4> noise = ResourceDescriptorHeap[NoiseMap];
+    Texture2D<float4> noise = Pictures[NoiseMap];
     uint n = Count + salt * 37;
     uint2 shift = uint2(n * 47u, n * 29u) + salt * uint2(17u, 41u);
     float4 blue = noise[(id + (salt == 0 ? 0u : shift / 64u + salt * uint2(23u, 11u))) & 63];
@@ -291,7 +317,7 @@ float4 Noise(uint2 id, uint salt)
 // The same without time: for work on what many frames have already brought together, which new numbers would make flicker.
 float4 StillNoise(uint2 id, uint salt)
 {
-    Texture2D<float4> noise = ResourceDescriptorHeap[NoiseMap];
+    Texture2D<float4> noise = Pictures[NoiseMap];
     return noise[(id + salt * uint2(23u, 11u)) & 63];
 }
 
@@ -392,7 +418,7 @@ Hit Trace(float3 origin, float3 direction, float from, float to, uint mask)
 // What the materials look like, from the pictures so far. 32 bytes each: color in 255ths, samples; light in 256ths, samples that glow.
 float3 LearnedColor(uint index)
 {
-    RWByteAddressBuffer sums = ResourceDescriptorHeap[LearnMap];
+    RWByteAddressBuffer sums = OutBytes[LearnMap];
     uint4 color = sums.Load4(index * 32);
     return color.w >= 4 ? color.xyz / (255.0 * min(color.w, 100001)) : 0.35;
 }
@@ -400,7 +426,7 @@ float3 LearnedColor(uint index)
 // Whether a material shines by itself, and what it sends out on average, without exposure.
 bool Glows(uint index, out float3 light)
 {
-    RWByteAddressBuffer sums = ResourceDescriptorHeap[LearnMap];
+    RWByteAddressBuffer sums = OutBytes[LearnMap];
     uint count = min(sums.Load(index * 32 + 12), 100001);
     uint4 sum = sums.Load4(index * 32 + 16);
     light = sum.xyz / (256.0 * max(count, 1));

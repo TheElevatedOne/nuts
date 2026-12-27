@@ -2,6 +2,7 @@
 //! run on it.
 
 pub mod bridge;
+pub mod card;
 pub mod gpu;
 pub mod vulkan;
 

@@ -35,7 +35,7 @@ void main(uint2 block : SV_DispatchThreadID)
         Remember(world, 0.0, level + AROUND, light);
         Remember(world, 0.0, level + AROUND + 1, light);
     }
-    RWByteAddressBuffer sums = ResourceDescriptorHeap[LearnMap];
+    RWByteAddressBuffer sums = OutBytes[LearnMap];
     uint at = hit.material * 32;
     uint before;
     sums.InterlockedAdd(at + 12, 1, before);

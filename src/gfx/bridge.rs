@@ -52,6 +52,8 @@ pub struct Bridge {
     state: ID3DDeviceContextState,
     game_state: Option<ID3DDeviceContextState>,
     order: Order,
+    /// Direct3D 12 is translated to Vulkan, where AMD's queue for showing pictures and a queue for drawing are the same one.
+    translated: bool,
     value: u64,
     pack: ID3D11ComputeShader,
     screen: ID3D11VertexShader,
@@ -89,6 +91,7 @@ impl Order {
             let opened = gpu.device.OpenSharedHandle(handle, &mut fence12);
             let _ = CloseHandle(handle);
             opened.map_err(|e| format!("the fence on Direct3D 12: {}", text(e)))?;
+            log!("Direct3D 11 and 12 keep their work in order with a fence that both share");
             Ok(Order::Fences(fence, fence12.ok_or("no fence on Direct3D 12")?))
         }
     }
@@ -143,6 +146,7 @@ impl Bridge {
                 state: state.ok_or("no context state")?,
                 game_state: None,
                 order,
+                translated: Relay::translated(&gpu.device),
                 value: 0,
                 pack: pack.ok_or("no shader")?,
                 screen: screen.ok_or("no shader")?,
@@ -223,6 +227,10 @@ impl Bridge {
 
     /// Lets the Direct3D 12 work go to the queue for computing, or back to the one for graphics.
     pub fn compute_queue(&mut self, gpu: &mut Gpu, on: bool) -> Result<(), String> {
+        // On Windows itself the queues are apart, and the one for drawing is what AMD's library expects.
+        if !self.translated {
+            return Ok(());
+        }
         if gpu.compute_queue(on)? {
             if let Order::Vulkan(relay) = &mut self.order {
                 relay.use_queue(&gpu.queue)?;

@@ -46,8 +46,51 @@ impl Preset {
 static NOW: RwLock<Option<Settings>> = RwLock::new(None);
 static VERSION: AtomicU32 = AtomicU32::new(0);
 
-pub fn get() -> Settings {
+/// The parts of the mod that not every graphics card, driver or Windows can run.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Part {
+    RayTracing,
+    Upscaling,
+    FrameGeneration,
+}
+
+/// Why a part doesn't run here.
+static MISSING: RwLock<[Option<String>; 3]> = RwLock::new([None, None, None]);
+
+/// This part can't run here, or it failed. From now on the settings count as if it were switched off, so the game does that
+/// work itself again.
+pub fn rule_out(part: Part, reason: &str) {
+    let name = ["ray tracing", "FSR", "frame generation"][part as usize];
+    {
+        let mut missing = MISSING.write().unwrap_or_else(|e| e.into_inner());
+        if missing[part as usize].is_some() {
+            return;
+        }
+        missing[part as usize] = Some(reason.to_owned());
+    }
+    log!("no {name}: {reason}");
+    VERSION.fetch_add(1, Ordering::Release);
+}
+
+pub fn missing(part: Part) -> bool {
+    MISSING.read().unwrap_or_else(|e| e.into_inner())[part as usize].is_some()
+}
+
+/// What the player wants, whether it can run here or not.
+fn wanted() -> Settings {
     NOW.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+}
+
+/// What is switched on, of the things that can run here.
+pub fn get() -> Settings {
+    let mut now = wanted();
+    let missing = MISSING.read().unwrap_or_else(|e| e.into_inner());
+    now.ray_tracing.enabled &= missing[Part::RayTracing as usize].is_none();
+    if missing[Part::Upscaling as usize].is_some() {
+        now.upscaling.mode = Mode::Off;
+    }
+    now.frame_generation.enabled &= missing[Part::FrameGeneration as usize].is_none();
+    now
 }
 
 pub fn set(settings: Settings) {
@@ -63,7 +106,18 @@ pub fn keep_in(file: PathBuf) {
 }
 
 /// What the player chose in the game: used from now on, and written down for the next time.
-pub fn choose(settings: Settings) {
+pub fn choose(mut settings: Settings) {
+    // What only counts as off because it can't run here stays in the file as the player wanted it.
+    let before = wanted();
+    if missing(Part::RayTracing) && !settings.ray_tracing.enabled {
+        settings.ray_tracing.enabled = before.ray_tracing.enabled;
+    }
+    if missing(Part::Upscaling) && settings.upscaling.mode == Mode::Off {
+        settings.upscaling.mode = before.upscaling.mode;
+    }
+    if missing(Part::FrameGeneration) && !settings.frame_generation.enabled {
+        settings.frame_generation.enabled = before.frame_generation.enabled;
+    }
     if let Some(file) = FILE.get() {
         let text = std::fs::read_to_string(file).unwrap_or_default();
         let new = config::with_values(&text, &settings.values());

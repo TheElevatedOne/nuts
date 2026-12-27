@@ -217,6 +217,13 @@ unsafe impl Send for Relay {}
 
 impl Relay {
     /// Nothing if the two sides aren't DXVK and vkd3d-proton.
+    /// Whether Direct3D 12 is translated to Vulkan here, by vkd3d-proton.
+    pub fn translated(device: &ID3D12Device5) -> bool {
+        let mut vkd3d = std::ptr::null_mut();
+        // SAFETY: a live device; what comes back is let go of again.
+        unsafe { device.query(&VKD3D, &mut vkd3d).is_ok() && !vkd3d.is_null() && { drop(IUnknown::from_raw(vkd3d)); true } }
+    }
+
     pub fn new(old: &ID3D11Device, device: &ID3D12Device5, queue: &ID3D12CommandQueue) -> Result<Option<Relay>, String> {
         type Handles = unsafe extern "system" fn(*mut c_void, *mut usize, *mut usize, *mut usize) -> HRESULT;
         type OldHandles = unsafe extern "system" fn(*mut c_void, *mut usize, *mut usize, *mut usize);

@@ -24,7 +24,7 @@ void main(uint index : SV_DispatchThreadID)
     uint2 id;
     if (!FromList(P0.y, index, id))
         return;
-    RWTexture2D<float4> output = ResourceDescriptorHeap[P0.x]; // light, length of the ray
+    RWTexture2D<float4> output = OutPictures[P0.x]; // light, length of the ray
     Pixel p = LoadPixel(id);
     // Four directions in turn for each pixel, not ever new ones: what many frames bring together then stays nearly the same,
     // where it would flicker with each new one. A pixel gets a ray in every frame or in every fourth (see prepare.hlsl).

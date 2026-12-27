@@ -26,7 +26,7 @@ use windows::{
     core::{Interface, PCWSTR, w},
 };
 
-use crate::{log, pause, ue};
+use crate::{log, pause, settings, ue};
 
 const RENDER: &str = "40 55 53 56 57 41 56 41 57 48 8D AC 24 78 FA FF FF";
 const INDIRECT: &str = "40 55 53 57 41 55 48 8D AC 24 18 FC FF FF";
@@ -178,7 +178,7 @@ fn guarded<T>(work: impl FnOnce(&'static dyn Effects) -> T) -> Option<T> {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(effects)));
     if result.is_err() {
         FAILED.store(true, Ordering::Relaxed);
-        log!("ray tracing is off after this error");
+        settings::rule_out(settings::Part::RayTracing, "it failed, see above");
     }
     result.ok()
 }
@@ -392,7 +392,8 @@ unsafe extern "system" fn on_temporal_aa(
             Ok(None) => {}
             Err(_) => {
                 UPSCALER_FAILED.store(true, Ordering::Relaxed);
-                log!("FSR is off after this error");
+                settings::rule_out(settings::Part::Upscaling, "it failed, see above");
+                settings::rule_out(settings::Part::FrameGeneration, "FSR failed");
             }
         }
     }

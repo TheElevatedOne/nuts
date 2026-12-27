@@ -9,8 +9,8 @@ frame generation, sharper textures and missing bump maps, and removes freezes. I
 options menu.
 
 > [!IMPORTANT]
-> There is no release yet, so you have to build it yourself. It has only run on one machine: Linux, GE-Proton11_11,
-> RX 6750 XT, 1920x1080. **It has never been tested on Windows, or on an NVIDIA or Intel card.**
+> Made for Windows and for Linux with Proton, and for graphics cards of any maker. So far it has only run on one
+> machine: Linux, GE-Proton11_11, RX 6750 XT, 1920x1080. **Windows and cards by NVIDIA and Intel are untested.**
 
 ![Levels 1, 3 and 6, the original on the left and nuts on the right](docs/before-after.jpg)
 
@@ -25,11 +25,16 @@ options menu.
   the monitor shows 144. **target fps** next to the switch sets the frames shown: it is the game's own "fps" option,
   the game draws half of it, and a change is saved at once, as with the tick button of the game's options. Off by
   default, because steering gets a bit slower.
-- **Textures**: 73 textures enlarged, and bump maps for nearly 7000 objects that had an empty one. You make this
-  part [from your own copy of the game](#textures).
+- **Textures**: 73 textures enlarged, and bump maps for nearly 7000 objects that had an empty one. They are a second
+  archive of 1.3 GB.
+- **Any graphics card**: the mod asks the card what it can do and never who made it. What the card, its driver or
+  Windows can't run is switched off, its page in the menu says so, and the game draws that part itself. FSR 4.1 only runs on
+  some cards; on the others FSR 3.1 takes its place.
 - **Freeze fixes**: shaders are created while a level loads, textures stay in video memory, and memory is requested
   without stopping the other threads.
 - **"sharp" fix**: the game's own "sharp" switch works again after it was switched off once.
+
+![The hub, level 10 and level 8 with the preset "enhanced" on the left and "ray traced" on the right](docs/rays.jpg)
 
 ### Speed
 
@@ -38,7 +43,7 @@ Flights through the hub and levels 0 to 10 at 1920x1080 with the highest setting
 | | Average fps | 1 % lows | Slowest frame |
 |---|---|---|---|
 | Everything in the mod off | 181 to 430 | 113 to 301 | 46 ms |
-| Ray tracing, FSR Quality, textures and fixes | 160 to 257 | 142 to 215 | 19 ms |
+| Ray tracing, FSR Quality, textures and fixes | 157 to 252 | 139 to 217 | 8 ms |
 | The same with FSR Ultra Quality | 143 to 228 | 127 to 189 | 8 ms |
 | The same with FSR Native | 101 to 168 | 93 to 132 | 11 ms |
 
@@ -48,12 +53,37 @@ hub.
 ## Requirements
 
 - Venineth on Steam (build 6981994)
-- Linux with a recent Proton; tested with GE-Proton11_11
-- For ray tracing, a graphics card that supports it
-- About 3 GB of free video memory for the textures
-- To build: `make`, Rust 1.85 or later with the `x86_64-pc-windows-gnu` target, and the mingw-w64 GCC
+- Windows 10 or 11, or Linux with a recent Proton; tested with GE-Proton11_11
+- For ray tracing: a graphics card with ray tracing 1.1 (DirectX 12 Ultimate), and Windows 10 version 2004 or newer.
+  Without one, everything else works.
+- For the texture pack: about 3 GB of free video memory
 
 ## Installation
+
+There are two archives: `nuts-0.1.0.zip` with the mod and `nuts-textures-0.1.0.zip` with the texture pack. Both hold
+a folder `Game` that goes into the game's folder. No release is published yet; [`make package`](#building) makes them.
+
+1. In Steam, right-click **Venineth → Manage → Browse local files**. That is the game's folder.
+2. Copy the folder `Game` from `nuts-0.1.0.zip` into it. It adds `dxgi.dll`, `nuts.toml` and three DLLs of AMD's
+   FidelityFX SDK to `Game/Binaries/Win64` and changes none of the game's files.
+3. For the textures, do the same with `nuts-textures-0.1.0.zip`. It adds
+   `Game/Content/Paks/Game-WindowsNoEditor_0_P.pak`.
+4. On Linux only: in Steam, open **Venineth → Properties → General** and enter these launch options, so that Proton
+   loads the mod:
+
+   ```text
+   WINEDLLOVERRIDES="dxgi=n,b" %command%
+   ```
+
+5. Start the game and open **Options → graphics +**.
+
+Another mod that is also loaded as `dxgi.dll`, such as ReShade, can't be there at the same time.
+
+To uninstall, delete those files. On Linux, clear the launch options too.
+
+## Building
+
+You need `make`, Rust 1.85 or later with the `x86_64-pc-windows-gnu` target, and the mingw-w64 GCC.
 
 1. Get the source and AMD's FSR libraries, which are not part of this repository:
 
@@ -74,19 +104,18 @@ hub.
    ```
 
    If the game isn't in `~/.local/share/Steam`, add `GAME_DIR="/path/to/Venineth"`.
-3. In Steam, open **Venineth → Properties → General** and enter these launch options, so that Proton loads the mod:
 
-   ```text
-   WINEDLLOVERRIDES="dxgi=n,b" %command%
-   ```
+`make install` only adds files and changes none of the game's; `make uninstall` removes them again. `make package`
+makes the two archives in `nexus/`. `make test` runs the tests that need no game.
 
-`make install` only adds files (`dxgi.dll`, `nuts.toml`, AMD's libraries and, if you made it, the texture pack) and
-changes none of the game's. `make uninstall` removes them again; clear the launch options too.
+The shaders in `shaders/bin` are in the repository, so a build needs no shader compiler. `tools/shaders.sh` compiles
+them again, with [dxc](https://github.com/microsoft/DirectXShaderCompiler/releases) in `.tools/dxc` and
+`vkd3d-compiler`. They are built for shader model 6.5, the newest that Windows 10 has.
 
 ### Textures
 
-The texture pack is made from the game's own files, so it can't be shared here. To make it you need Python with NumPy
-and Pillow, and:
+The texture pack is made from the game's own files and is not in this repository. To make it yourself you need Python
+with NumPy and Pillow, and:
 
 - [repak](https://github.com/trumank/repak/releases) for Linux, unpacked in `.tools/repak/`
 - a Python environment with PyTorch, spandrel, NumPy and Pillow in `.tools/torch`, or its `python` in `NUTS_TORCH`
@@ -106,8 +135,11 @@ another AMD card, change it in `tools/textures.py` and `tools/cook.py`.
 
 ## Settings
 
+![The pages "graphics +" and "fsr" in the game's options](docs/menu.jpg)
+
 Open the options and choose **graphics +**. Everything works at once, except the textures, which change at the next
-start. <kbd>B</kbd> on a controller and <kbd>Esc</kbd> go one menu up: from a page to **graphics +**, then to the
+start. The bottom line of a page says **does not run here** if your graphics card, its driver or your Windows
+can't run that part; its switches stay off then, and `nuts.log` has the reason. <kbd>B</kbd> on a controller and <kbd>Esc</kbd> go one menu up: from a page to **graphics +**, then to the
 game's options, then to the pause menu.
 
 | Entry | What it has |

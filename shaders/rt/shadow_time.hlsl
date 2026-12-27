@@ -7,11 +7,11 @@ void main(uint2 id : SV_DispatchThreadID)
 {
     if (any(id >= Size))
         return;
-    Texture2D<float2> input = ResourceDescriptorHeap[P0.x];
-    Texture2D<float2> history = ResourceDescriptorHeap[P0.y];
-    RWTexture2D<float2> output = ResourceDescriptorHeap[P0.z];
-    Texture2D<float4> motions = ResourceDescriptorHeap[MotionMap];
-    Texture2D<uint2> oldGuides = ResourceDescriptorHeap[OldGuideMap];
+    Texture2D<float2> input = Pairs[P0.x];
+    Texture2D<float2> history = Pairs[P0.y];
+    RWTexture2D<float2> output = OutPairs[P0.z];
+    Texture2D<float4> motions = Pictures[MotionMap];
+    Texture2D<uint2> oldGuides = Codes[OldGuideMap];
     float2 now = input[id];
     if (now.y < 0.0)
     {

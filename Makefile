@@ -19,7 +19,7 @@ BIN_DIR      := $(GAME_DIR)/Game/Binaries/Win64
 PAK_DIR      := $(GAME_DIR)/Game/Content/Paks
 HOST         := $(shell rustc -vV 2>/dev/null | sed -n 's/^host: //p')
 
-.PHONY: all build test textures install uninstall clean
+.PHONY: all build test textures install uninstall package clean
 
 all: build
 
@@ -65,6 +65,10 @@ uninstall:
 	@if [ -f "$(BIN_DIR)/dxgi.dll" ] && grep -q 'nuts\.toml' "$(BIN_DIR)/dxgi.dll"; then rm -f "$(BIN_DIR)/dxgi.dll"; fi
 	rm -f "$(BIN_DIR)"/nuts.toml "$(BIN_DIR)"/nuts.log "$(BIN_DIR)"/nuts.frames.csv \
 		$(foreach dll,$(notdir $(AMD)),"$(BIN_DIR)/$(dll)") "$(PAK_DIR)/$(PAK)" "$(PAK_DIR)/$(PAK).off"
+
+# The archives for a release, in nexus/: the mod, and the texture pack if work/ has one.
+package: build textures
+	FFX="$(dir $(firstword $(AMD)))" CARGO="$(CARGO)" tools/package.sh
 
 clean:
 	$(CARGO) clean

@@ -768,7 +768,11 @@ impl Menu {
             if time > 0.5 {
                 let drawn = self.frames.0 as f32 / time;
                 // Frame generation shows two pictures for each that the game draws.
-                let rate = if settings::get().frame_generation.enabled { format!("fps {:.0} ({drawn:.0} drawn)", drawn * 2.0) } else { format!("fps {drawn:.0}") };
+                let rate = match page.note() {
+                    Some(note) => note.to_owned(),
+                    None if settings::get().frame_generation.enabled => format!("fps {:.0} ({drawn:.0} drawn)", drawn * 2.0),
+                    None => format!("fps {drawn:.0}"),
+                };
                 self.rate.set(&mut self.kit, &rate)?;
                 self.frames = (0, Instant::now());
             }
@@ -990,6 +994,18 @@ impl Page {
             Page::Upscaling => "fsr",
             Page::RayTracing => "ray tracing",
             Page::Picture => "picture",
+        }
+    }
+
+    /// What the bottom line says on the page of a part that the graphics card, its driver or this Windows can't run. Its
+    /// switches stay off then, and the log has the reason.
+    fn note(self) -> Option<&'static str> {
+        use settings::{Part, missing};
+        match self {
+            Page::RayTracing if missing(Part::RayTracing) => Some("does not run here"),
+            Page::Upscaling if missing(Part::Upscaling) => Some("does not run here"),
+            Page::Upscaling if missing(Part::FrameGeneration) => Some("no frame generation here"),
+            _ => None,
         }
     }
 

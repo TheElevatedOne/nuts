@@ -12,10 +12,10 @@ void main(uint2 id : SV_DispatchThreadID)
 {
     if (any(id >= Size))
         return;
-    Texture2D<float2> input = ResourceDescriptorHeap[P0.x];
-    RWTexture2D<float2> output = ResourceDescriptorHeap[P0.y];
-    Texture2D<float2> tiles = ResourceDescriptorHeap[P0.z];
-    Texture2D<uint2> guides = ResourceDescriptorHeap[GuideMap];
+    Texture2D<float2> input = Pairs[P0.x];
+    RWTexture2D<float2> output = OutPairs[P0.y];
+    Texture2D<float2> tiles = Pairs[P0.z];
+    Texture2D<uint2> guides = Codes[GuideMap];
     float2 center = input[id];
     Guide g = UnpackGuide(guides[id]);
     float distance = g.distance;
@@ -35,7 +35,7 @@ void main(uint2 id : SV_DispatchThreadID)
         }
     if (all((id & 7) == 0))
     {
-        RWTexture2D<float> calm = ResourceDescriptorHeap[P0.w];
+        RWTexture2D<float> calm = OutValues[P0.w];
         calm[tile] = least >= most ? 1.0 : 0.0;
     }
     if (distance > 9e7 || least >= most)
@@ -46,7 +46,7 @@ void main(uint2 id : SV_DispatchThreadID)
     float3 position = Along(id + 0.5) * distance;
     // Whether a neighbour lies on the same surface is asked of the surface itself, not of its bumps: with those the
     // neighbours would count differently in every pixel, and the edge of a shadow would come out ragged.
-    Texture2D<float> depths = ResourceDescriptorHeap[DepthMap];
+    Texture2D<float> depths = Values[DepthMap];
     float3 flat = FlatNormalAt(id, depths[id], position, g.normal);
     // How wide the half-shadow is here, from what blocks the light nearby.
     float width = 0.0, blockers = 0.0;

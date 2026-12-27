@@ -1,0 +1,104 @@
+[img]https://img.shields.io/badge/CLAUDE-VIBECODED?style=for-the-badge&logo=claude&label=VIBECODED&labelColor=%23333333&color=%23de7356[/img]
+
+[size=4][b]nuts - ray tracing, FSR and sharper textures for Venineth[/b][/size]
+
+Adds hardware ray tracing, FSR upscaling, FSR frame generation, sharper textures and missing bump maps to Venineth, and removes freezes. Its settings are in the game's own options menu.
+
+[b]Tested on one machine only:[/b] Linux with Proton and a Radeon RX 6750 XT at 1920x1080. It is made for Windows and for graphics cards of any maker, but Windows and cards by NVIDIA and Intel are untested. If you try it there, please tell me how it went.
+
+[img]https://raw.githubusercontent.com/TheElevatedOne/nuts/refs/heads/main/docs/before-after.jpg[/img]
+[i]Levels 1, 3 and 6: the original on the left, nuts on the right.[/i]
+
+[list]
+[*][b]Ray tracing.[/b] Sun shadows, reflections and ambient light from rays against the level itself, so the ball also mirrors what isn't on the screen. The game ships without any ray tracing; the mod does it on a Direct3D 12 device next to the game's Direct3D 11 one.
+[*][b]FSR upscaling.[/b] FSR 4.1 or 3.1 instead of the game's own anti-aliasing, in six steps from Native over Ultra Quality and Quality to Ultra Performance.
+[*][b]FSR frame generation.[/b] A computed picture between every two that the game draws. At 144 Hz the game draws 72 and the monitor shows 144. [b]target fps[/b] next to the switch sets the frames shown. Off by default, because steering gets a bit slower.
+[*][b]Textures.[/b] 73 textures at four times the size, and bump maps for nearly 7000 objects that had an empty one. They are a second file of 1.3 GB.
+[*][b]Freeze fixes.[/b] Shaders are created while a level loads, textures stay in video memory, and memory is requested without stopping the other threads.
+[*][b]"sharp" fix.[/b] The game's own "sharp" switch works again after it was switched off once.
+[*][b]Any graphics card.[/b] The mod asks the card what it can do and never who made it. What the card, its driver or Windows can't run is switched off, its page in the menu says so, and the game draws that part itself. FSR 4.1 only runs on some cards; on the others FSR 3.1 takes its place.
+[/list]
+
+[size=3][b]Requirements[/b][/size]
+
+[list]
+[*]Venineth on Steam (build 6981994)
+[*]Windows 10 or 11, or Linux with a recent Proton
+[*]For ray tracing: a graphics card with ray tracing 1.1 (DirectX 12 Ultimate), and Windows 10 version 2004 or newer. Without one, everything else works.
+[*]For the texture pack: about 3 GB of free video memory
+[/list]
+
+The DLLs of AMD's FidelityFX SDK that the mod needs are in the archive.
+
+[size=3][b]Installation[/b][/size]
+
+[b]1.[/b] In Steam, right-click [b]Venineth[/b], then [b]Manage[/b], [b]Browse local files[/b]. That is the game's folder.
+
+[b]2.[/b] Copy the folder [b]Game[/b] from [i]nuts-@VERSION@.zip[/i] into it. It adds [i]dxgi.dll[/i], [i]nuts.toml[/i] and three DLLs of AMD's FidelityFX SDK to [i]Game\Binaries\Win64[/i] and changes none of the game's files.
+
+[b]3.[/b] For the sharper textures, do the same with [i]nuts-textures-@VERSION@.zip[/i]. It adds [i]Game\Content\Paks\Game-WindowsNoEditor_0_P.pak[/i].
+
+[b]4.[/b] On Linux only: in Steam, open [b]Venineth[/b], [b]Properties[/b], [b]General[/b] and enter these launch options, so that Proton loads the mod:
+
+[code]WINEDLLOVERRIDES="dxgi=n,b" %command%[/code]
+
+[b]5.[/b] Start the game and open [b]Options[/b], [b]graphics +[/b].
+
+Another mod that is also loaded as [i]dxgi.dll[/i], such as ReShade, can't be there at the same time.
+
+To uninstall, delete those files. On Linux, clear the launch options too.
+
+[size=3][b]Settings[/b][/size]
+
+[img]https://raw.githubusercontent.com/TheElevatedOne/nuts/refs/heads/main/docs/menu.jpg[/img]
+
+Everything works at once, except the textures, which change at the next start. B on a controller and Esc go one menu up.
+
+[list]
+[*][b]preset[/b]: [i]original[/i] is the picture of the game without the mod. [i]enhanced[/i] is FSR at full resolution and the textures. [i]ray traced[/i] is ray tracing, FSR Quality and the textures, and the default.
+[*][b]fsr[/b]: mode, version, sharpness, frame generation, target fps
+[*][b]ray tracing[/b]: shadows, reflections and ambient light, each with its own switch
+[*][b]picture[/b]: colour fringes, textures
+[/list]
+
+The bottom line of a page says [b]does not run here[/b] if your graphics card, its driver or your Windows can't run that part. Its switches stay off then, and [i]nuts.log[/i], next to [i]nuts.toml[/i] in [i]Game\Binaries\Win64[/i], has the reason.
+
+[i]nuts.toml[/i] has more, each with an explanation: a switch for every fix, the width of the sun, how much the ball shines in the dark, and [i][CVars][/i] for any console variable of the engine.
+
+[size=3][b]Ray tracing[/b][/size]
+
+[img]https://raw.githubusercontent.com/TheElevatedOne/nuts/refs/heads/main/docs/rays.jpg[/img]
+[i]The same places with the preset "enhanced" on the left and "ray traced" on the right.[/i]
+
+[size=3][b]Speed[/b][/size]
+
+Flights through the hub and levels 0 to 10 on a Radeon RX 6750 XT at 1920x1080, with the highest settings and no frame limit:
+
+[list]
+[*]Everything in the mod off: 181 to 430 fps on average, 1 % lows 113 to 301, slowest frame 46 ms
+[*]Ray tracing, FSR Quality, textures and fixes: 157 to 252 fps, 1 % lows 139 to 217, slowest frame 8 ms
+[*]The same with FSR Ultra Quality: 143 to 228 fps, 1 % lows 127 to 189, slowest frame 8 ms
+[*]The same with FSR Native: 101 to 168 fps, 1 % lows 93 to 132, slowest frame 11 ms
+[/list]
+
+[size=3][b]Known limits[/b][/size]
+
+[list]
+[*]Plants, dead trees and the painted asteroids in the distance are pictures on flat shapes. Rays go through them, so they are missing in traced reflections.
+[*]Particles and see-through surfaces are missing there too.
+[*]Reflections on rough metal still show a little grain.
+[/list]
+
+[size=3][b]Source and credits[/b][/size]
+
+The source is on [url=https://github.com/TheElevatedOne/nuts]GitHub[/url], under the GPL, version 3 or later. The code was written by Claude, an AI model, and tested by me in the game. The textures were enlarged from the game's own with the model 4x-UltraSharpV2.
+
+[list]
+[*][url=https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK]FidelityFX SDK[/url] by AMD, whose DLLs are in the archive under their own license
+[*][url=https://openmodeldb.info/models/4x-UltraSharpV2]4x-UltraSharpV2[/url] by Kim2091, which enlarged the textures
+[*]Venineth belongs to its developers; this mod is not affiliated with them.
+[/list]
+
+[size=3][b]Bugs and questions[/b][/size]
+
+[url=https://github.com/TheElevatedOne/nuts/issues]Open an issue on GitHub[/url] or write a comment here, and add your [i]nuts.log[/i].

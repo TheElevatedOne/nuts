@@ -31,7 +31,7 @@ void CellKey(float3 world, float3 normal, uint level, out uint key, out uint slo
 
 void Remember(float3 world, float3 normal, uint level, float3 light)
 {
-    RWByteAddressBuffer memory = ResourceDescriptorHeap[MemoryMap];
+    RWByteAddressBuffer memory = OutBytes[MemoryMap];
     uint key, slot;
     CellKey(world, normal, level, key, slot);
     uint chosen = NOTHING, oldest = 0, oldestAge = 0;
@@ -65,7 +65,7 @@ void Remember(float3 world, float3 normal, uint level, float3 light)
 // One cell's light, if it is known.
 bool RecallCell(float3 world, float3 normal, uint level, out float3 light)
 {
-    RWByteAddressBuffer memory = ResourceDescriptorHeap[MemoryMap];
+    RWByteAddressBuffer memory = OutBytes[MemoryMap];
     uint key, slot;
     CellKey(world, normal, level, key, slot);
     light = 0.0;
@@ -115,7 +115,7 @@ float3 RecallSmooth(float3 world, float3 normal, uint level, out float known)
 // The light is as it leaves the surface, without exposure.
 bool Recall(float3 world, float3 normal, uint first, out float3 light)
 {
-    RWByteAddressBuffer memory = ResourceDescriptorHeap[MemoryMap];
+    RWByteAddressBuffer memory = OutBytes[MemoryMap];
     light = 0.0;
     for (uint level = first; level < first + 2; level++)
     {

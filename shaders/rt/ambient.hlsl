@@ -10,7 +10,7 @@ void main(uint2 half_ : SV_DispatchThreadID)
     if (any(half_ >= (Size + 1) / 2))
         return;
     uint2 id = min(half_ * 2 + P2.xy, Size - 1);
-    RWTexture2D<float4> output = ResourceDescriptorHeap[P0.x];
+    RWTexture2D<float4> output = OutPictures[P0.x];
     Pixel p = LoadPixel(id);
     if (p.depth <= 0.0 || p.model == 0)
     {

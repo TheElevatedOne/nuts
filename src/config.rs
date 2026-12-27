@@ -209,7 +209,9 @@ pub fn with_values(text: &str, values: &[(&str, &str, String)]) -> String {
             }
         }
     }
-    lines.join("\n") + "\n"
+    // The line ends stay as they were: Windows' own editor shows a file better that has its kind.
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    lines.join(end) + end
 }
 
 /// How a console variable's value is meant: kept exactly, or as a limit on one side.
@@ -348,6 +350,13 @@ mod tests {
         let config: Config = toml::from_str(&new).unwrap();
         assert!(!config.ray_tracing.enabled && config.upscaling.sharpness == 0.5 && !config.picture.textures && config.cvars.len() == 1);
         assert_eq!(with_values(&new, &values), new);
+    }
+
+    #[test]
+    fn windows_line_ends_stay() {
+        let new = with_values("[RayTracing]\r\nEnabled = true\r\n", &[("RayTracing", "Enabled", "false".to_owned())]);
+        assert_eq!(new, "[RayTracing]\r\nEnabled = false\r\n");
+        assert!(!toml::from_str::<Config>(&new).unwrap().ray_tracing.enabled);
     }
 
     #[test]

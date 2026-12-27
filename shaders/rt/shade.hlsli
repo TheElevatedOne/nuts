@@ -14,11 +14,11 @@ bool FromPicture(float3 position, float3 direction, float3 normal, out float3 li
     if (any(abs(screen) > 0.985))
         return false;
     float2 uv = float2(screen.x * 0.5 + 0.5, 0.5 - screen.y * 0.5);
-    Texture2D<uint2> oldGuides = ResourceDescriptorHeap[OldGuideMap];
+    Texture2D<uint2> oldGuides = Codes[OldGuideMap];
     float seen = asfloat(oldGuides[uint2(uv * Size)].x);
     if (abs(seen - p.w) > p.w * 0.01 + 4.0)
         return false;
-    Texture2D<float4> picture = ResourceDescriptorHeap[OldPictureMap];
+    Texture2D<float4> picture = Pictures[OldPictureMap];
     light = picture.SampleLevel(Clamp, uv, 0).xyz * OldExposure;
     light = any(isnan(light)) ? 0.0 : clamp(light, 0.0, 200.0);
     return true;
@@ -28,7 +28,7 @@ float3 SkyAlong(float3 direction, float blur)
 {
     if (SkyMap == NOTHING)
         return SkyLight(direction) * PreExposure;
-    TextureCube<float4> sky = ResourceDescriptorHeap[SkyMap];
+    TextureCube<float4> sky = Cubes[SkyMap];
     return sky.SampleLevel(Clamp, direction, blur * SkyMips).xyz * SkyLightColor.xyz * PreExposure;
 }
 

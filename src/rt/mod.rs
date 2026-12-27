@@ -26,7 +26,7 @@ use crate::{
     gfx::{
         MainView,
         bridge::{self, Bridge, Shared},
-        gpu::{Gpu, Texture, text},
+        gpu::{Gpu, Pass, Texture, text},
     },
     log, pause, screen, settings, ue, uobject,
 };
@@ -48,14 +48,15 @@ const SUN_DIRECTION: usize = 0x8D0;
 
 macro_rules! pipelines {
     ($($name:ident),*) => {
-        struct Pipelines { $($name: ID3D12PipelineState),* }
+        struct Pipelines { $($name: Pass),* }
         impl Pipelines {
             /// `newer` may have another version of a shader, for development.
             fn new(gpu: &mut Gpu, newer: impl Fn(&str) -> Option<Vec<u8>>) -> Result<Pipelines, String> {
                 Ok(Pipelines { $($name: {
                     let code = newer(stringify!($name));
                     let built_in: &[u8] = include_bytes!(concat!("../../shaders/bin/", stringify!($name), ".dxil"));
-                    gpu.pipeline(stringify!($name), code.as_deref().unwrap_or(built_in))?
+                    let uses: &[u8; 16] = include_bytes!(concat!("../../shaders/bin/", stringify!($name), ".uses"));
+                    gpu.pipeline(stringify!($name), code.as_deref().unwrap_or(built_in), uses)?
                 }),* })
             }
         }
@@ -277,6 +278,9 @@ impl State {
         let device = unsafe { sample.GetDevice() }.map_err(text)?;
         let adapter = bridge::adapter(&device)?;
         let mut gpu = Gpu::new(&adapter, 48 << 20)?;
+        if let Some(lack) = gpu.card.lacks_for_rays() {
+            return Err(format!("the graphics card, its driver or this Windows has no {lack}"));
+        }
         let bridge = Bridge::new(&device, &gpu)?;
         let dump = Dump::from_environment();
         let pipelines = Pipelines::new(&mut gpu, |name| dump.as_ref()?.shader(name))?;
@@ -478,6 +482,9 @@ impl State {
         for (bytes, value) in view[pause::CLIP_TO_OLD_CLIP..].chunks_exact_mut(4).zip(frame.clip_to_old_clip()) {
             bytes.copy_from_slice(&value.to_le_bytes());
         }
+        gpu.read_by_all(&[
+            own.depth, own.surface, own.color, own.velocity, own.guide, own.motion, own.old_guide, own.calm, own.noise, own.old_picture, own.sky,
+        ]);
         let view = gpu.constants(&view);
         let own = gpu.constants(&[own]);
         // SAFETY: the root signature of the shaders, with addresses of live buffers.
@@ -643,7 +650,7 @@ impl RayTracing {
         match work(state) {
             Ok(value) => Some(value),
             Err(e) => {
-                log!("ray tracing is off: {e}");
+                settings::rule_out(settings::Part::RayTracing, &e);
                 state.suns.restore();
                 *guard = Some(Err(()));
                 None
@@ -671,7 +678,7 @@ impl Effects for RayTracing {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if guard.is_none() {
                 let Some(sample) = frame.depth() else { return false };
-                *guard = Some(State::new(&sample).map_err(|e| log!("no ray tracing: {e}")));
+                *guard = Some(State::new(&sample).map_err(|e| settings::rule_out(settings::Part::RayTracing, &e)));
             }
         }
         self.with(|state| state.frame(frame)).unwrap_or(false)

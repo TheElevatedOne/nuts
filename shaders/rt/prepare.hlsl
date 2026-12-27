@@ -18,9 +18,9 @@ void main(uint2 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
     GroupMemoryBarrierWithGroupSync();
     if (all(id < Size))
     {
-        Texture2D<float2> velocities = ResourceDescriptorHeap[VelocityMap];
-        RWTexture2D<uint2> outGuide = ResourceDescriptorHeap[P0.x];
-        RWTexture2D<float4> outMotion = ResourceDescriptorHeap[P0.y];
+        Texture2D<float2> velocities = Pairs[VelocityMap];
+        RWTexture2D<uint2> outGuide = OutCodes[P0.x];
+        RWTexture2D<float4> outMotion = OutPictures[P0.y];
 
         Pixel p = LoadPixel(id);
         float depth = max(p.depth, 1e-7);
@@ -46,7 +46,7 @@ void main(uint2 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
             moving = 1.0;
         }
         float2 oldUv = float2(before.x * 0.5 + 0.5, 0.5 - before.y * 0.5);
-        Texture2D<float4> surfaces = ResourceDescriptorHeap[SurfaceMap];
+        Texture2D<float4> surfaces = Pictures[SurfaceMap];
         bool solid = p.depth > 0.0 && p.model != 0;
         outGuide[id] = PackGuide(p.depth > 0.0 ? p.distance : 1e8, surfaces[id].xy, p.roughness);
         outMotion[id] = float4(oldUv - uv, oldDistance, moving);
@@ -54,7 +54,7 @@ void main(uint2 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
 
         if (P1.x != NOTHING)
         {
-            RWTexture2D<float4> outMirror = ResourceDescriptorHeap[P0.z];
+            RWTexture2D<float4> outMirror = OutPictures[P0.z];
             float part = solid && p.roughness <= RoughnessLimit ? MirrorPart(p) : 0.0;
             if (part < 0.004)
                 outMirror[id] = float4(0, 0, 0, -1); // never
@@ -65,8 +65,8 @@ void main(uint2 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
         }
         if (P1.y != NOTHING)
         {
-            RWTexture2D<float2> outSun = ResourceDescriptorHeap[P0.w];
-            Texture2D<float> calm = ResourceDescriptorHeap[CalmMap];
+            RWTexture2D<float2> outSun = OutPairs[P0.w];
+            Texture2D<float> calm = Values[CalmMap];
             if (!solid)
                 outSun[id] = float2(1, -3); // nothing to shade: it must not count as lit for what lies next to it
             else if (dot(p.normal, SunTo) <= 0.0 && p.model < 2)
@@ -80,25 +80,25 @@ void main(uint2 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
     GroupMemoryBarrierWithGroupSync();
     if (P1.x != NOTHING)
     {
-        RWByteAddressBuffer list = ResourceDescriptorHeap[P1.x];
+        RWByteAddressBuffer list = OutBytes[P1.x];
         if (index == 0 && MirrorCount > 0)
             MirrorReserve(list);
     }
     if (P1.y != NOTHING)
     {
-        RWByteAddressBuffer list = ResourceDescriptorHeap[P1.y];
+        RWByteAddressBuffer list = OutBytes[P1.y];
         if (index == 0 && SunCount > 0)
             SunReserve(list);
     }
     GroupMemoryBarrierWithGroupSync();
     if (P1.x != NOTHING)
     {
-        RWByteAddressBuffer list = ResourceDescriptorHeap[P1.x];
+        RWByteAddressBuffer list = OutBytes[P1.x];
         MirrorStore(list, index);
     }
     if (P1.y != NOTHING)
     {
-        RWByteAddressBuffer list = ResourceDescriptorHeap[P1.y];
+        RWByteAddressBuffer list = OutBytes[P1.y];
         SunStore(list, index);
     }
 }

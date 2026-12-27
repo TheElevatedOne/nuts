@@ -15,10 +15,10 @@ void main(uint2 id : SV_DispatchThreadID)
 {
     if (any(id >= Size))
         return;
-    Texture2D<float4> input = ResourceDescriptorHeap[P0.x];
-    RWTexture2D<float4> output = ResourceDescriptorHeap[P0.y];
-    Texture2D<float> ages = ResourceDescriptorHeap[P0.z];
-    Texture2D<uint2> guides = ResourceDescriptorHeap[GuideMap];
+    Texture2D<float4> input = Pictures[P0.x];
+    RWTexture2D<float4> output = OutPictures[P0.y];
+    Texture2D<float> ages = Values[P0.z];
+    Texture2D<uint2> guides = Codes[GuideMap];
     float4 center = input[id];
     if (center.w < 0.0)
     {
@@ -40,7 +40,7 @@ void main(uint2 id : SV_DispatchThreadID)
     width = max(width, 1.0);
     float3 position = Along(id + 0.5) * g.distance;
     // The surface itself, without its bumps, says which neighbours lie on it.
-    Texture2D<float> depths = ResourceDescriptorHeap[DepthMap];
+    Texture2D<float> depths = Values[DepthMap];
     float3 flat = FlatNormalAt(id, depths[id], position, g.normal);
     float sharp = lerp(200.0, 24.0, saturate(g.roughness * 2.0));
     // The neighbours stay the same from frame to frame: others each time would turn every difference between them into flicker.

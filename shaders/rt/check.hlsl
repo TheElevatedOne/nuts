@@ -5,9 +5,9 @@
 [numthreads(8, 8, 1)]
 void main(uint2 id : SV_DispatchThreadID)
 {
-    Texture2D<float> depths = ResourceDescriptorHeap[P0.x];
-    RWTexture2D<float4> output = ResourceDescriptorHeap[P0.y];
-    RWByteAddressBuffer counts = ResourceDescriptorHeap[P0.z];
+    Texture2D<float> depths = Values[P0.x];
+    RWTexture2D<float4> output = OutPictures[P0.y];
+    RWByteAddressBuffer counts = OutBytes[P0.z];
     if (any(id >= (uint2)ViewSize.xy))
         return;
     float depth = depths[id];

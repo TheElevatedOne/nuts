@@ -71,11 +71,12 @@ impl Dump {
         self.wanted
     }
 
-    pub fn texture(&mut self, gpu: &Gpu, name: &str, texture: &Texture) {
+    pub fn texture(&mut self, gpu: &mut Gpu, name: &str, texture: &Texture) {
         self.resource(gpu, name, &texture.resource, D3D12_RESOURCE_STATE_COMMON);
     }
 
-    pub fn resource(&mut self, gpu: &Gpu, name: &str, resource: &ID3D12Resource, state: D3D12_RESOURCE_STATES) {
+    /// `state` is the one that a buffer is in. The common state stands for a texture, whose state the list keeps track of.
+    pub fn resource(&mut self, gpu: &mut Gpu, name: &str, resource: &ID3D12Resource, state: D3D12_RESOURCE_STATES) {
         if !self.wanted {
             return;
         }
@@ -91,6 +92,8 @@ impl Dump {
             let Ok(buffer) = gpu.readback_buffer(size) else { return };
             if state != D3D12_RESOURCE_STATE_COMMON {
                 gpu.transition(resource, state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            } else {
+                gpu.want(resource, D3D12_RESOURCE_STATE_COPY_SOURCE);
             }
             let mut from = D3D12_TEXTURE_COPY_LOCATION {
                 pResource: std::mem::ManuallyDrop::new(Some(resource.clone())),

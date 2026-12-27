@@ -14,6 +14,7 @@ use std::{
 use windows::{
     Win32::Graphics::{
         Direct3D11::{ID3D11ComputeShader, ID3D11Texture2D},
+        Direct3D12::{D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS},
         Dxgi::{Common::*, DXGI_SWAP_CHAIN_DESC, IDXGIFactory, IDXGISwapChain4},
     },
     core::Interface,
@@ -99,6 +100,9 @@ pub fn upscaler() -> &'static dyn Upscaler {
 
 impl State {
     fn new(picture: &Picture) -> Result<State, String> {
+        if std::env::var_os("NUTS_NO_FSR").is_some() {
+            return Err("switched off for a test (NUTS_NO_FSR)".into());
+        }
         // SAFETY: a live texture of the engine.
         let device = unsafe { picture.color.GetDevice() }.map_err(crate::gfx::gpu::text)?;
         let gpu = Gpu::new(&bridge::adapter(&device)?, 1 << 16)?;
@@ -221,6 +225,11 @@ impl State {
             }
         }
         self.bridge.hand_over()?;
+        // AMD's library is told the states that the textures are in, so they have to be in them.
+        for input in [&targets.color, &targets.depth, &targets.motion] {
+            self.gpu.want(&input.resource, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        }
+        self.gpu.want(&targets.result.resource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         let resource = |shared: &Shared, state: u32| {
             // SAFETY: a live texture.
             let description = unsafe { shared.resource.GetDesc() };
@@ -365,7 +374,10 @@ impl Upscaler for Fsr {
         let settings = settings.upscaling;
         let mut guard = self.state();
         if guard.is_none() {
-            *guard = Some(State::new(picture).map_err(|e| log!("no FSR: {e}")));
+            *guard = Some(State::new(picture).map_err(|e| {
+                settings::rule_out(settings::Part::Upscaling, &e);
+                settings::rule_out(settings::Part::FrameGeneration, "it needs what FSR needs");
+            }));
         }
         let state = guard.as_mut()?.as_mut().ok()?;
         match state.frame(picture, &settings) {
@@ -375,7 +387,8 @@ impl Upscaler for Fsr {
             }
             Err(e) => {
                 pause::makes_picture(0);
-                log!("FSR is off: {e}");
+                settings::rule_out(settings::Part::Upscaling, &e);
+                settings::rule_out(settings::Part::FrameGeneration, "FSR failed");
                 *guard = Some(Err(()));
                 None
             }

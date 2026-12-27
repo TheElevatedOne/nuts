@@ -9,7 +9,7 @@ void main(uint index : SV_DispatchThreadID)
     if (!FromList(P0.y, index, id))
         return;
     // Light; distance of what blocks it, as pixels of half-shadow. -1: faces away from the sun, -2: no ray in this frame, -3: nothing to shade.
-    RWTexture2D<float2> output = ResourceDescriptorHeap[P0.x];
+    RWTexture2D<float2> output = OutPairs[P0.x];
     Pixel p = LoadPixel(id);
     bool through = p.model >= 2;
     float4 noise = Noise(id, 0);
